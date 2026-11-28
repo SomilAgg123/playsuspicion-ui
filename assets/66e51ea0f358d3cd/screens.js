@@ -268,7 +268,6 @@ function taskScreen(content, state, dispatch) {
   title.setAttribute('aria-describedby', prompt.id);
   content.classList.add('discussion-content');
   content.append(title, prompt);
-  if (stage === 'waiting-drinks') return;
   const status = element('p');
   status.setAttribute('role', 'status');
   if (stage === 'ready') {
@@ -832,10 +831,13 @@ function renderScreen(app, state, dispatch) {
 
   if (state.screen === 'vote-results') voteResultsScreen(content, state.voteResult, dispatch);
   if (state.screen === 'night-vote') ballotScreen(content, state.vote, dispatch);
-  if (state.screen === 'task-event') taskScreen(content, state, dispatch);
-  if (state.screen === 'S07') {
-    content.classList.add('discussion-content');
+  const holdingAfterTask = state.screen === 'task-event' && state.task.stage === 'waiting-drinks';
+  if (state.screen === 'task-event' && !holdingAfterTask) taskScreen(content, state, dispatch);
+  if (state.screen === 'S07' || holdingAfterTask) {
+    content.classList.add('discussion-content', 'discussion-overview');
     content.append(element('h2', 'screen-statement', 'Discuss your suspicions'));
+  }
+  if (state.screen === 'S07') {
     if (state.dead) content.append(element('p', '', state.votedOut ? 'You were voted out.' : "You've been killed."));
     for (const [page, labelFor] of Object.entries(discussionPages)) {
       if (!canOpenDiscussionPage(state, page)) continue;

@@ -224,7 +224,7 @@ body { background: var(--background-room); color: var(--color-text); font-weight
   text-transform: uppercase;
 }
 .poster-title::before,
-.game-shell[data-screen="S07"] .discussion-content::before {
+.discussion-overview::before {
   content: "";
   width: var(--screen-sketch-size);
   aspect-ratio: 1;

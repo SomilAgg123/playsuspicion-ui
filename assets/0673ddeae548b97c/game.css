@@ -71,7 +71,7 @@
   --screen-sketch-size: clamp(5rem, 26vw, 8rem);
   --saloon-table: url('assets/saloon-table.webp');
   --saloon-table-width: 20rem;
-  --drink-pine: #185650;
+  --drink-card-background: #a4471f;
   --drink-gold: #edc589;
   --drink-headline-size: clamp(2rem, 10vw, 3.25rem);
   --drink-art-size: clamp(9rem, 46vw, 15rem);
@@ -274,10 +274,10 @@ body { background: var(--background-room); color: var(--color-text); font-weight
 [data-screen="drink"] .discussion-content { animation: none; }
 .drink-card {
   overflow: hidden;
-  border: var(--stroke-thin) solid var(--drink-pine);
+  border: var(--stroke-thin) solid var(--drink-card-background);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-panel);
-  background: var(--drink-pine);
+  background: var(--drink-card-background);
   color: var(--color-on-action);
 }
 .drink-arrival { animation: screen-enter var(--motion-screen) var(--ease-standard); }

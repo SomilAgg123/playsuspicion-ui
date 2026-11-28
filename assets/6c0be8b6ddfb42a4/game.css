@@ -71,6 +71,10 @@
   --screen-sketch-size: clamp(5rem, 26vw, 8rem);
   --saloon-table: url('assets/saloon-table.webp');
   --saloon-table-width: 20rem;
+  --drink-pine: #185650;
+  --drink-gold: #edc589;
+  --drink-headline-size: clamp(2rem, 10vw, 3.25rem);
+  --drink-art-size: clamp(9rem, 46vw, 15rem);
   --whiskey-glass: url('assets/whiskey-glass.webp');
   --cowboy-portrait: url('assets/suspicious-cowboy.webp');
   --large-screen-sketch-size: calc(2 * var(--screen-sketch-size));
@@ -220,7 +224,7 @@ body { background: var(--background-room); color: var(--color-text); font-weight
   text-transform: uppercase;
 }
 .poster-title::before,
-.game-shell:is([data-screen="S07"], [data-screen="drink"]) .discussion-content::before {
+.game-shell[data-screen="S07"] .discussion-content::before {
   content: "";
   width: var(--screen-sketch-size);
   aspect-ratio: 1;
@@ -267,9 +271,31 @@ body { background: var(--background-room); color: var(--color-text); font-weight
 .vote-receipt::before { content: ""; box-sizing: border-box; flex: none; width: 1em; height: 1em; border: var(--stroke-thin) solid currentColor; }
 .vote-receipt[data-returned="true"] { color: var(--color-success); }
 .vote-receipt[data-returned="true"]::before { background-color: currentColor; }
-.game-shell[data-screen="drink"] .discussion-content::before {
-  width: var(--large-screen-sketch-size);
-  background-image: var(--whiskey-glass);
+[data-screen="drink"] .discussion-content { animation: none; }
+.drink-card {
+  overflow: hidden;
+  border: var(--stroke-thin) solid var(--drink-pine);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-panel);
+  background: var(--drink-pine);
+  color: var(--color-on-action);
+}
+.drink-arrival { animation: screen-enter var(--motion-screen) var(--ease-standard); }
+.drink-card .screen-statement {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: var(--drink-art-size);
+  padding: var(--space-6) 40% var(--space-6) var(--space-5);
+  font-size: var(--drink-headline-size);
+  text-align: start;
+}
+.drink-card .screen-statement::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 60%;
+  background: var(--drink-gold);
+  mask: var(--whiskey-glass) left center / 112% auto no-repeat;
 }
 .poster-title::before {
   width: var(--large-screen-sketch-size);
@@ -693,7 +719,13 @@ body { background: var(--background-room); color: var(--color-text); font-weight
 .kill-timer { padding: var(--space-1) var(--space-3); border: var(--stroke-thin) solid var(--color-border); border-radius: var(--radius-pill); font-variant-numeric: tabular-nums; }
 .kill-task p, .kill-task button { grid-column: 1 / -1; }
 .task-title { text-align: center; color: var(--color-accent); }
-.game-panel.drink-amount { font-size: var(--font-size-drink-amount); padding: var(--space-3) var(--space-2); text-align: center; }
+.drink-amount {
+  padding: var(--space-3) var(--space-5);
+  background: var(--color-surface-inset);
+  color: var(--color-text);
+  font-size: var(--font-size-drink-amount);
+  font-weight: var(--font-weight-strong);
+}
 .assignment-value {
   grid-column: 1;
   overflow-wrap: anywhere;

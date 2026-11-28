@@ -900,8 +900,10 @@ function renderScreen(app, state, dispatch) {
     status.setAttribute('role', 'status');
     content.classList.add('discussion-content');
     shell.dataset.drinkId = id;
-    const card = element('p', 'game-panel drink-amount', formatDrinkServing(amount));
-    content.append(title, card,
+    const card = element('div', 'drink-card');
+    const amountLine = element('p', 'drink-amount', formatDrinkServing(amount));
+    card.append(title, amountLine);
+    content.append(card,
       button(playerName ? `I saw ${playerName} drink it` : 'I drank this amount',
         () => dispatch(playerName ? { type: 'verify-check', checkId: id } : { type: 'report-drink', drinkId: id })), status);
     if (state.page === 'observer-checks' || state.page === 'open-drink') {
@@ -931,7 +933,10 @@ function renderScreen(app, state, dispatch) {
   }
   const previousDrink = app.firstElementChild?.dataset.drinkId;
   app.replaceChildren(shell);
-  if (state.screen === 'drink' && previousDrink !== state.drink.id) content.querySelector('h2').focus();
+  if (state.screen === 'drink' && previousDrink !== shell.dataset.drinkId) {
+    content.querySelector('.drink-card').classList.add('drink-arrival');
+    content.querySelector('h2').focus();
+  }
   if (previousScreen === 'drink' && state.screen === 'S07') brand.focus();
   if (shell.dataset.taskStep && previousTaskStep !== shell.dataset.taskStep) {
     const heading = content.querySelector('h2');

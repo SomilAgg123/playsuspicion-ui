@@ -534,6 +534,14 @@ function renderMessage(app, message, dispatch) {
   dialog.showModal();
 }
 
+function showsObservations(state) {
+  if (state.screen === 'task-event') return state.task.stage !== 'result';
+  if (state.screen === 'showdown-team') return state.canChoose;
+  if (state.page === 'role' || state.page === 'missions') return true;
+  return ['S07', 'drink', 'night-vote', 'showdown-end'].includes(state.screen)
+    || Object.hasOwn(discussionPages, state.screen);
+}
+
 // Retain the originating controls so a check can return to an unsubmitted selection.
 export function createScreenRenderer(app, dispatch) {
   let pageSignature;
@@ -552,11 +560,14 @@ export function createScreenRenderer(app, dispatch) {
   return (state, seconds, force = false) => {
     const { observerChecks, openObserverCheck, killTask, dispatchMessage, ...page } = state;
     const count = observerChecks?.count ?? 0;
-    if (count !== previousCount) {
+    const showBar = showsObservations(state);
+    const status = document.getElementById('observation-status');
+    status.hidden = !showBar;
+    if (showBar && count !== previousCount) {
       badge.textContent = String(count);
       const summary = count === 1 ? '1 pending observation' : `${count} pending observations`;
       checksButton.setAttribute('aria-label', `Observations (${count})`);
-      document.getElementById('observation-status').textContent = summary;
+      status.textContent = summary;
       clearTimeout(highlightTimer);
       checksButton.classList.toggle('observation-arrival', count > previousCount);
       if (count > previousCount) {
@@ -598,14 +609,14 @@ export function createScreenRenderer(app, dispatch) {
       if (timer) timer.textContent = formatTime(seconds);
     }
     renderKillTask(shell, killTask, dispatch, seconds);
-    if (count) {
+    if (showBar && count) {
       const header = shell.querySelector('.game-header');
       if (checksButton.parentNode !== header) header.append(checksButton);
     } else {
       checksButton.remove();
     }
     if (displayedCheck && shell.dataset.screen === returnScreen?.dataset.screen && !shell.querySelector('dialog[open]')) {
-      (observerChecks ? checksButton : shell.querySelector('.brand'))?.focus();
+      (showBar && count ? checksButton : shell.querySelector('.brand'))?.focus();
     }
     returnScreen = null;
     displayedCheck = null;
@@ -968,14 +979,17 @@ export function createNavigation() {
       if (step !== lastTaskStep || (drinkId && drinkId !== lastDrinkId)) page = null;
       lastDrinkId = drinkId;
       lastTaskStep = step;
-      if (checkId && state.observerChecks?.next.id === checkId) return { ...state, openObserverCheck: state.observerChecks.next };
+      let view = state;
+      if (page === 'open-drink' && state.pendingDrink) view = { ...state, screen: 'drink', drink: state.pendingDrink, page };
+      else if (page === 'role' && state.canViewRole) view = { ...state, screen: 'S02', page };
+      else if (page === 'missions' && state.missions && state.screen !== 'S06') view = { ...state, screen: 'S06', page };
+      else if (canOpenDiscussionPage(state, page)) view = { ...state, screen: page, page };
+      else page = null;
+      if (checkId && view.observerChecks?.next.id === checkId && showsObservations(view)) {
+        return { ...view, openObserverCheck: view.observerChecks.next };
+      }
       checkId = null;
-      if (page === 'open-drink' && state.pendingDrink) return { ...state, screen: 'drink', drink: state.pendingDrink, page };
-      if (page === 'role' && state.canViewRole) return { ...state, screen: 'S02', page };
-      if (page === 'missions' && state.missions && state.screen !== 'S06') return { ...state, screen: 'S06', page };
-      if (canOpenDiscussionPage(state, page)) return { ...state, screen: page, page };
-      page = null;
-      return state;
+      return view;
     },
     navigate(action, state) {
       if (action === 'observer-checks' && state.observerChecks) {

@@ -661,8 +661,7 @@ function renderScreen(app, state, dispatch) {
     const objective = element('div', 'brief-objective');
     objective.append(
       element('h3', 'section-title', 'Your objective'),
-      element('p', '', 'Reach the final roundtable alive. Make sure only your team is left for the final vote.'),
-      element('p', '', 'If you’re eliminated, you can still observe and play group tasks. You stay out of voting for the rest of the game.')
+      element('p', '', 'Reach the final roundtable alive. Make sure only your team is left for the final vote.')
     );
     brief.append(brand, heading, twist, objective);
     const proceed = button('Continue', () => dispatch({ type: 'continue' }));
@@ -772,7 +771,8 @@ function renderScreen(app, state, dispatch) {
       element('p', '', 'Everyone has a part to play. In the next screen, you’ll discover yours.'),
       goals,
       element('p', '', 'If you are voted out, there is a way to return for the final roundtable...stay tuned...'));
-    const reveal = button('Reveal my role', () => revealPaper(app, () => dispatch({ type: 'reveal-role' }), 'S02'));
+    const reveal = button(state.waitingForHost ? 'Waiting for the host to start' : 'Reveal my role', () => revealPaper(app, () => dispatch({ type: 'reveal-role' }), 'S02'));
+    reveal.disabled = Boolean(state.waitingForHost);
     reveal.classList.add('screen-action');
     content.append(brief, reveal);
   }

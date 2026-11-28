@@ -25,6 +25,8 @@ export function createScenario(team = 'outlaws') {
 export function acceptsPassword(value) { return typeof value === 'string' && value.trim().toLowerCase() === 'outlaws'; }
 
 export function tick(state, now, randomInt = max => Math.floor(Math.random() * max)) {
+  if (now >= state.drinkVerificationAt) state = { ...state, drinkVerificationAt: undefined };
+  state = nextSampleDrink(state);
   if (state.killTask && now >= state.killTask.endsAt) state = { ...state, killTask: undefined };
   if (state.screen === 'mission-briefing' && !state.canRevealMissions && now >= state.transitionAt) {
     return { ...state, canRevealMissions: true };
@@ -76,7 +78,7 @@ export function tick(state, now, randomInt = max => Math.floor(Math.random() * m
   }
   if (state.screen === 'task-event') {
     if (state.task.stage === 'waiting-drinks' && now >= state.transitionAt) {
-      if (state.sampleChecks?.some(check => check.id === 'task-observed')) return state;
+      if (state.drinkVerificationAt != null || state.sampleChecks?.some(check => check.id === 'task-observed')) return state;
       return { ...state, screen: 'S07', task: undefined, transitionAt: undefined, voteDueAt: now + 5000 };
     }
     if (['ready', 'waiting'].includes(state.task.stage)) {
@@ -116,8 +118,7 @@ export function act(current, action, now, randomInt = max => Math.floor(Math.ran
       winner: circle.some(p => p.team === 'Outlaws') ? 'Outlaws' : 'Townsfolk' } };
   }
   if (state.screen === 'vote-results' && action.type === 'acknowledge-vote-result' && action.voteId === state.voteResult.id) {
-    const [drink, ...pendingDrinks] = state.pendingDrinks ?? [];
-    return { ...state, screen: drink ? 'drink' : 'S07', drink, pendingDrinks, voteResult: undefined };
+    return nextSampleDrink({ ...state, screen: 'S07', voteResult: undefined });
   }
   if (state.screen === 'night-vote' && action.type === 'cast-vote' && action.voteId === state.vote.id) {
     const vote = state.vote;
@@ -167,17 +168,11 @@ export function act(current, action, now, randomInt = max => Math.floor(Math.ran
     const next = withChecks(state, state.sampleChecks.slice(1));
     return check.kind === 'mission' ? sampleTrigger(next, now, randomInt) : next;
   }
-  if (action.type === 'report-drink' && state.pendingDrink && action.drinkId === state.pendingDrink.id) {
-    const [pendingDrink, ...pendingDrinks] = state.pendingDrinks ?? [];
-    return { ...state, pendingDrink, pendingDrinks };
-  }
-  if (state.screen === 'drink' && action.type === 'report-drink' && action.drinkId === state.drink.id) {
-    if (state.pendingDrinks?.length) {
-      const [drink, ...pendingDrinks] = state.pendingDrinks;
-      return { ...state, drink, pendingDrinks };
-    }
-    if (state.task) return { ...state, screen: 'task-event', drink: null, transitionAt: now + 500 };
-    return { ...state, screen: 'S07', drink: null };
+  const ownDrink = state.pendingDrink ?? state.drink;
+  if (action.type === 'report-drink' && ownDrink && action.drinkId === ownDrink.id) {
+    const screen = state.screen === 'drink' ? (state.task ? 'task-event' : 'S07') : state.screen;
+    // The solo preview simulates the other player's confirmation.
+    return { ...state, screen, pendingDrink: undefined, drink: undefined, drinkVerificationAt: now + 500 };
   }
   if (state.screen === 'task-event' && action.key === state.task.key) {
     if (action.type === 'finish-task' && state.task.stage === 'ready') return sampleFinish(state, ['self']);
@@ -264,14 +259,24 @@ function withChecks(state, sampleChecks) {
   return { ...state, sampleChecks, observerChecks };
 }
 
+function nextSampleDrink(state) {
+  if (!state.pendingDrinks?.length || state.drinkVerificationAt != null || state.drink || state.pendingDrink) return state;
+  const [drink, ...pendingDrinks] = state.pendingDrinks;
+  if (state.screen.startsWith('showdown-') || state.vote?.kind || state.voteResult?.kind) {
+    return { ...state, pendingDrink: drink, pendingDrinks };
+  }
+  if (state.screen === 'S07' || (state.task?.stage === 'waiting-drinks' && state.pendingDrinks.some(item => item.id === 'task-own'))) {
+    return { ...state, screen: 'drink', drink, pendingDrinks };
+  }
+  return state;
+}
+
 function deliverDrinks(state, drinks) {
   const checks = drinks.filter(drink => drink.playerName).map(drink => ({ ...drink, kind: 'drink' }));
   const next = withChecks(state, [...(state.sampleChecks ?? []), ...checks]);
   const drink = drinks.find(item => !item.playerName);
   if (!drink) return next;
-  if (state.vote || state.voteResult) return { ...next, pendingDrinks: [...(state.pendingDrinks ?? []), drink] };
-  if (state.drink) return { ...next, pendingDrinks: [...(state.pendingDrinks ?? []), drink] };
-  return { ...next, screen: 'drink', drink };
+  return nextSampleDrink({ ...next, pendingDrinks: [...(state.pendingDrinks ?? []), drink] });
 }
 
 function sampleTrigger(state, now, randomInt) {

@@ -1,4 +1,4 @@
 {
-  "branch": "perf/preload-game-art",
-  "commit": "ee594ae22dcbc4d68984c6131f6449d97e1ee524"
+  "branch": "fix/quiet-task-handoff",
+  "commit": "378e6f4f43cdd7c1c0beadeafbade17437b57837"
 }

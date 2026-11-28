@@ -268,6 +268,7 @@ function taskScreen(content, state, dispatch) {
   title.setAttribute('aria-describedby', prompt.id);
   content.classList.add('discussion-content');
   content.append(title, prompt);
+  if (stage === 'waiting-drinks') return;
   const status = element('p');
   status.setAttribute('role', 'status');
   if (stage === 'ready') {
@@ -284,8 +285,8 @@ function taskScreen(content, state, dispatch) {
     select.addEventListener('change', () => { confirm.disabled = !select.value; });
     field.append(select);
     content.append(field, confirm);
-  } else if (placements) {
-    const result = stage === 'result' ? element('dialog', 'game-dialog') : element('section', 'game-panel');
+  } else if (stage === 'result') {
+    const result = element('dialog', 'game-dialog');
     const heading = element('h2', 'section-title', 'Task results');
     heading.id = 'task-results';
     result.setAttribute('aria-labelledby', heading.id);
@@ -296,15 +297,11 @@ function taskScreen(content, state, dispatch) {
       row.append(element('span', '', place + ' · ' + multiplier + '×'), element('strong', '', names.join(' & ')));
       result.append(row);
     }
-    if (stage === 'result') {
-      const acknowledge = () => dispatch({ type: 'acknowledge-task', key });
-      const actions = element('div', 'dialog-actions');
-      actions.append(button('Continue', acknowledge));
-      result.append(actions);
-      result.addEventListener('cancel', event => { event.preventDefault(); acknowledge(); });
-    } else {
-      status.textContent = 'Waiting for the task to finish.';
-    }
+    const acknowledge = () => dispatch({ type: 'acknowledge-task', key });
+    const actions = element('div', 'dialog-actions');
+    actions.append(button('Continue', acknowledge));
+    result.append(actions);
+    result.addEventListener('cancel', event => { event.preventDefault(); acknowledge(); });
     content.append(result);
   } else {
     status.textContent = 'Waiting for everyone to finish.';
@@ -798,6 +795,11 @@ function renderScreen(app, state, dispatch) {
   }
 
   if (state.screen === 'S03') {
+    const illustration = element('link');
+    illustration.rel = 'preload';
+    illustration.as = 'image';
+    illustration.href = new URL('./assets/saloon-table.webp', import.meta.url).href;
+    shell.append(illustration);
     content.classList.add('arrival-content');
     const arrived = button("I've arrived", () => dispatch({ type: 'arrive' }));
     arrived.disabled = state.arrived;

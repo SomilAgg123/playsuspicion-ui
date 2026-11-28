@@ -798,11 +798,6 @@ function renderScreen(app, state, dispatch) {
   }
 
   if (state.screen === 'S03') {
-    const illustration = element('link');
-    illustration.rel = 'preload';
-    illustration.as = 'image';
-    illustration.href = new URL('./assets/saloon-table.webp', import.meta.url).href;
-    shell.append(illustration);
     content.classList.add('arrival-content');
     const arrived = button("I've arrived", () => dispatch({ type: 'arrive' }));
     arrived.disabled = state.arrived;

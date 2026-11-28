@@ -539,11 +539,31 @@ export function createScreenRenderer(app, dispatch) {
   let pageSignature;
   let returnScreen;
   let displayedCheck;
+  let previousCount = 0;
+  let highlightTimer;
   const checksButton = button('', () => dispatch({ type: 'observer-checks' }), { variant: 'secondary' });
+  const bell = element('span', 'observation-bell');
+  bell.setAttribute('aria-hidden', 'true');
+  const badge = element('span', 'observation-count');
+  checksButton.append(bell, 'Observations', badge);
+  checksButton.classList.add('observation-bar');
   checksButton.dataset.observerChecks = '';
 
   return (state, seconds, force = false) => {
     const { observerChecks, openObserverCheck, killTask, dispatchMessage, ...page } = state;
+    const count = observerChecks?.count ?? 0;
+    if (count !== previousCount) {
+      badge.textContent = String(count);
+      const summary = count === 1 ? '1 pending observation' : `${count} pending observations`;
+      checksButton.setAttribute('aria-label', `Observations (${count})`);
+      document.getElementById('observation-status').textContent = summary;
+      clearTimeout(highlightTimer);
+      checksButton.classList.toggle('observation-arrival', count > previousCount);
+      if (count > previousCount) {
+        highlightTimer = setTimeout(() => checksButton.classList.remove('observation-arrival'), 1200);
+      }
+      previousCount = count;
+    }
     const openAction = document.querySelector('dialog[data-role-action]');
     if (openAction && openAction.dataset.roleAction !== state.roleControls?.type) openAction.close();
     renderMessage(app, dispatchMessage, dispatch);
@@ -578,9 +598,9 @@ export function createScreenRenderer(app, dispatch) {
       if (timer) timer.textContent = formatTime(seconds);
     }
     renderKillTask(shell, killTask, dispatch, seconds);
-    if (observerChecks) {
-      checksButton.textContent = `Observations (${observerChecks.count})`;
-      if (checksButton.parentNode !== shell) shell.append(checksButton);
+    if (count) {
+      const header = shell.querySelector('.game-header');
+      if (checksButton.parentNode !== header) header.append(checksButton);
     } else {
       checksButton.remove();
     }

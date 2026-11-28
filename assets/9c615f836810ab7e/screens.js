@@ -661,7 +661,8 @@ function renderScreen(app, state, dispatch) {
     const objective = element('div', 'brief-objective');
     objective.append(
       element('h3', 'section-title', 'Your objective'),
-      element('p', '', 'Reach the final roundtable alive. Make sure only your team is left for the final vote.')
+      element('p', '', 'Reach the final roundtable alive. Make sure only your team is left for the final vote.'),
+      element('p', '', 'If you’re eliminated, you can still observe and play group tasks. You stay out of voting for the rest of the game.')
     );
     brief.append(brand, heading, twist, objective);
     const proceed = button('Continue', () => dispatch({ type: 'continue' }));

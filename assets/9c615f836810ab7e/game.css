@@ -150,6 +150,7 @@
 * { box-sizing: border-box; }
 html, body { margin: var(--space-0); min-height: 100%; background: var(--color-background); }
 body { background: var(--background-room); color: var(--color-text); font-weight: var(--font-weight-body); font-family: var(--font-body); font-size: var(--font-size-game); line-height: var(--line-height-body); }
+.connection-status { margin: var(--space-0); padding: var(--space-3); background: var(--color-surface-raised); text-align: center; }
 [hidden] { display: none !important; }
 .game-shell {
   width: 100%;

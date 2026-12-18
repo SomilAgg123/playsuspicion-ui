@@ -107,10 +107,150 @@ function missionCard(info) {
   return card;
 }
 
-function ballotScreen(content, vote, dispatch) {
+function freePlayScreen(content, { information, missions, killOrders = [] }) {
+  content.classList.add('free-play');
+  content.append(element('h2', 'screen-statement', 'Keep this page secret'));
+  const list = element('dl', 'game-panel private-assignments');
+  for (const [label, value] of [
+    ['Role', information.role],
+    ['Secret Mission', information.mission],
+    ['You spy on', missions.spiesOn],
+  ]) {
+    if (!value) continue;
+    const row = element('div');
+    row.append(element('dt', '', label), element('dd', 'section-title', value));
+    list.append(row);
+  }
+  content.append(list);
+  for (const { promptKey, target } of killOrders) {
+    const order = element('section', 'game-panel kill-order');
+    order.append(element('h3', 'section-title', 'Kill order'),
+      element('p', '', killPrompts[promptKey](target)),
+      element('p', '', 'Once they do, take them aside and tell them they’ve been killed.'));
+    content.append(order);
+  }
+}
+
+function composer(content, state, dispatch) {
+  const { draft, ability, information, progression } = state;
+  const saved = (draft ?? ability).message;
+  const order = information.role === 'Gang Boss';
+  const label = element('label', 'game-field', order ? 'Order to the other Outlaws' : 'Anonymous message');
+  const input = element('textarea');
+  Object.assign(input, { name: 'message', value: saved, rows: 2, maxLength: 280, autocomplete: 'off' });
+  label.append(input);
+  const send = button('', () => dispatch(draft
+    ? { type: 'save-draft', gathering: draft.gathering, message: input.value, previous: saved }
+    : { type: 'send-dispatch', gathering: progression.gathering, message: input.value }));
+  function update() {
+    const same = input.value.trim() === saved;
+    send.textContent = draft ? (same && saved ? 'Draft saved' : 'Save draft') : 'Send';
+    send.disabled = draft ? same : !input.value.trim();
+  }
+  input.addEventListener('input', update);
+  update();
+  content.append(label, send);
+}
+
+function characterScreen(app, content, state, dispatch) {
+  const { information: info, ability, progression: { gathering } } = state;
+  content.classList.add('character-content');
+  const card = element('section', 'game-panel character-card');
+  card.append(element('h2', 'screen-statement', info.role));
+  const description = roles[info.role]?.character;
+  if (description) card.append(element('p', 'field-description', description));
+  const task = info.roleTask ?? formatRoleTask(info.role);
+  if (task) card.append(element('p', '', task));
+  if (info.roleProgress) card.append(element('p', 'section-title', info.roleProgress));
+  content.append(card);
+  if (ability?.type === 'send-dispatch') composer(content, state, dispatch);
+  else if (ability?.candidates) {
+    const open = () => openRoleAction(app, ability, action => dispatch({ ...action, gathering }), info.role);
+    const opener = button(roleActionLabels[ability.type], open);
+    opener.dataset.roleOpener = '';
+    opener.setAttribute('aria-haspopup', 'dialog');
+    content.append(opener);
+  } else if (ability?.type === 'report-finish') {
+    content.append(element('p', 'section-title', `Did ${ability.name} choose to finish their drink?`),
+      button('Yes', () => dispatch({ type: ability.type, gathering, targetId: ability.targetId })));
+  } else if (ability?.type === 'report-defense') {
+    content.append(button('I defended them', () => dispatch({ type: ability.type, gathering })));
+  }
+  content.append(button(ability ? 'Pass' : 'Continue', () => dispatch({ type: 'continue-character', gathering }),
+    { variant: ability ? 'secondary' : 'primary' }));
+}
+
+function publicReveal({ screen, reveal, progression }) {
+  return (screen.startsWith('reveal-') && screen !== 'reveal-input')
+    || (screen === 'vote-results' && Boolean(reveal))
+    || (progression && ['showdown-end', 'showdown-achievements', 'showdown-waiting'].includes(screen))
+    || screen === 'task-results' || screen === 'task-waiting' || screen === 'sheriff-reveal';
+}
+
+function waitingScreen(content) {
+  content.classList.add('saloon-reveal');
+  const dial = element('div', 'reveal-dial waiting-dial');
+  dial.setAttribute('aria-hidden', 'true');
+  content.append(dial, element('h2', 'screen-statement', 'Waiting for everyone to finish.'));
+}
+
+function revealScreen(content, { screen, count, reveal, progression }, dispatch) {
+  content.classList.add('saloon-reveal');
+  const action = { revealId: reveal?.id };
+  if (screen === 'reveal-input') {
+    const question = element('h2', 'screen-statement', reveal.question);
+    const choices = element('div', 'reveal-choices');
+    const spy = progression?.step === 'spy-guesses';
+    if (spy) content.classList.add('spy-guesses');
+    for (const { id, label } of reveal.choices) {
+      const submit = () => dispatch({ ...action, type: 'submit-answer', answer: id });
+      if (spy && id === 'keep') {
+        const keep = button('Keep my guess', submit);
+        keep.append(element('span', '', label));
+        choices.append(keep);
+      } else {
+        const variant = id === 'none' ? 'ghost' : spy ? 'secondary' : 'primary';
+        choices.append(button(label, submit, { variant }));
+      }
+    }
+    content.append(question, choices);
+    return;
+  }
+  if (screen === 'reveal-waiting') return waitingScreen(content);
+  if (screen === 'reveal-countdown') {
+    const dial = element('div', 'reveal-dial');
+    dial.append(element('h2', 'reveal-number', String(count)));
+    content.append(dial);
+    return;
+  }
+  const result = screen === 'reveal-result';
+  const sheriff = screen === 'sheriff-reveal';
+  const text = sheriff ? 'KILLED BY THE SHERIFF' : result ? reveal.result : 'REVEAL';
+  content.append(revealStamp(text));
+  if (sheriff) content.append(button('Next', () => dispatch({ type: 'acknowledge-sheriff', gathering: progression.gathering })));
+  if (result) content.append(button('Next', () => dispatch({ ...action, type: 'reveal-next' })));
+}
+
+function revealStamp(text, name) {
+  const stamp = element('div', 'reveal-stamp');
+  const word = element('h2', 'reveal-word', text);
+  const longest = Math.max(...text.split(/\s+/).map(part => part.length));
+  if (longest < text.length) word.dataset.pair = '';
+  word.dataset.size = longest <= 5 ? 'short' : longest <= 7 ? 'medium' : longest <= 8 ? 'long' : 'full';
+  const ornament = element('div', 'reveal-rule');
+  ornament.setAttribute('aria-hidden', 'true');
+  ornament.append(element('span', 'reveal-star'));
+  stamp.append(ornament, word);
+  if (name) stamp.append(element('strong', 'voted-out-name', name));
+  stamp.append(ornament.cloneNode(true));
+  return stamp;
+}
+
+function ballotScreen(content, { vote, progression }, dispatch) {
   content.classList.add('discussion-content', 'vote-content');
+  if (progression) content.classList.add('town-ballot');
   const circle = vote.kind === 'circle';
-  const titleText = circle ? 'Is everyone here Townsfolk?' : vote.kind === 'eliminate' ? 'Who do you vote out?' : 'Town Vote';
+  const titleText = circle ? 'Is everyone here Townsfolk?' : ['eliminate', 'elimination'].includes(vote.kind) ? 'Who do you vote out?' : 'Town Vote';
   content.append(element('h2', 'screen-statement', titleText));
   if (vote.endsAt != null) {
     const timer = element('span', 'vote-timer');
@@ -124,6 +264,25 @@ function ballotScreen(content, vote, dispatch) {
   status.setAttribute('role', 'status');
   if (vote.returned) {
     status.textContent = 'Your vote is sealed.';
+  } else if (vote.canVote && circle && progression) {
+    const options = element('fieldset', 'team-fieldset team-options');
+    options.append(element('legend', 'visually-hidden', 'Your verdict'));
+    const seal = button('Seal my vote', () => {
+      const choice = options.querySelector('input:checked');
+      choice.checked = false;
+      seal.disabled = true;
+      submit(choice.value);
+    });
+    seal.disabled = true;
+    for (const { name, id } of vote.candidates) {
+      const label = element('label', 'team-choice');
+      const input = element('input');
+      Object.assign(input, { type: 'radio', name: 'verdict', value: id });
+      input.addEventListener('change', () => { seal.disabled = false; });
+      label.append(input, name);
+      options.append(label);
+    }
+    content.append(options, seal);
   } else if (vote.canVote) {
     const field = element('label', 'game-field', circle ? 'Your verdict' : 'Who do you suspect?');
     const select = element('select');
@@ -136,7 +295,15 @@ function ballotScreen(content, vote, dispatch) {
     }
     select.value = '';
     field.append(select);
-    const seal = button('Seal my vote', () => submit(select.value));
+    const seal = button('Seal my vote', () => {
+      const targetId = select.value;
+      // The last voter may lose the response while the rest of the room starts the reveal.
+      if (progression) {
+        select.value = '';
+        seal.disabled = true;
+      }
+      submit(targetId);
+    });
     seal.disabled = true;
     select.addEventListener('change', () => { seal.disabled = !select.value; });
     content.append(field, seal);
@@ -159,8 +326,18 @@ function ballotScreen(content, vote, dispatch) {
   content.append(status, ledger);
 }
 
-function voteResultsScreen(content, result, dispatch) {
+function voteResultsScreen(content, { voteResult: result, reveal }, dispatch) {
   content.classList.add('discussion-content', 'vote-content');
+  if (reveal) {
+    content.classList.add('saloon-reveal');
+    content.append(revealStamp(reveal.result, result.eliminatedName));
+    if (result.choices) {
+      content.classList.add('circle-verdicts');
+      content.append(namedList(result.choices.map(({ name, choice }) => [name, choice])));
+    } else voteStandings(content, result);
+    content.append(button('Next', () => dispatch({ type: 'reveal-next', revealId: reveal.id })));
+    return;
+  }
   const next = button('Continue', () => dispatch({ type: 'acknowledge-vote-result', voteId: result.id }));
   if (result.kind === 'circle') {
     content.append(element('h2', 'screen-statement', 'The circle has spoken'),
@@ -174,6 +351,11 @@ function voteResultsScreen(content, result, dispatch) {
     verdict.append(element('strong', '', result.eliminatedName), ' has been voted out.');
     content.append(verdict);
   }
+  voteStandings(content, result);
+  content.append(next);
+}
+
+function voteStandings(content, result) {
   if (result.standings.length) {
     const table = element('table', 'vote-standings');
     const header = table.createTHead().insertRow();
@@ -195,7 +377,6 @@ function voteResultsScreen(content, result, dispatch) {
   } else {
     content.append(element('p', '', 'No votes were cast.'));
   }
-  content.append(next);
 }
 
 function namedList(entries) {
@@ -226,13 +407,19 @@ function showdownScreen(content, state, dispatch) {
   } else if (state.screen === 'showdown-eligibility') {
     const reasons = { killed: 'You were killed.', 'voted-out': 'You were voted out.',
       mission: 'Your secret mission wasn’t confirmed.', spy: 'Your spy guessed your secret mission.' };
-    content.append(heading(state.reasons.length ? 'You’re out.' : 'You’re in.'));
+    const verdict = state.reasons.length ? 'You’re out.' : 'You’re in.';
+    if (state.progression) {
+      content.classList.add('finale', state.reasons.length ? 'excluded' : 'qualified');
+      content.append(revealStamp(verdict));
+    } else content.append(heading(verdict));
     for (const reason of state.reasons) content.append(element('p', '', reasons[reason]));
     if (state.spyResult) {
       const { target, correct } = state.spyResult;
-      content.append(element('p', '', correct ? `You guessed ${target}’s mission correctly.` : `Your guess for ${target} was incorrect.`));
+      content.append(element('p', 'spy-result', correct ? `You guessed ${target}’s mission correctly.` : `Your guess for ${target} was incorrect.`));
     }
     content.append(advance('eligibility'));
+  } else if (state.screen === 'showdown-waiting') {
+    waitingScreen(content);
   } else if (state.screen === 'showdown-team') {
     content.append(heading(state.canChoose ? 'Choose your final team' : 'The circle is gathering.'));
     if (state.canChoose) {
@@ -240,9 +427,27 @@ function showdownScreen(content, state, dispatch) {
     }
   } else if (state.screen === 'showdown-end') {
     content.dataset.winner = state.outcome.winner;
-    content.append(heading(`${state.outcome.winner} win!`), element('h3', 'section-title', 'The final circle'));
+    const title = `${state.outcome.winner} win!`;
+    if (state.progression) content.classList.add('finale');
+    content.append(state.progression ? revealStamp(title) : heading(title), element('h3', 'section-title', 'The final circle'));
     if (state.outcome.circle.length) content.append(namedList(state.outcome.circle.map(p => [p.name, p.team])));
     else content.append(element('p', '', 'No one made it to the final circle.'));
+    if (state.progression) {
+      content.append(button('Personal achievements', () => dispatch({ type: 'showdown-continue', step: 'winner' })));
+    }
+  } else if (state.screen === 'showdown-achievements') {
+    content.classList.add('finale');
+    content.append(revealStamp('Personal achievements'));
+    const ledger = element('ul', 'achievement-ledger');
+    for (const { name, role, objective, achieved } of state.achievements) {
+      const row = element('li');
+      const title = element('h3', 'section-title', name);
+      title.append(element('span', '', role));
+      row.append(title, element('p', '', objective),
+        element('strong', achieved ? 'achieved' : '', achieved ? 'Achieved' : 'Not achieved'));
+      ledger.append(row);
+    }
+    content.append(ledger);
   }
 }
 
@@ -258,6 +463,23 @@ function updateRollCall(shell, roster) {
   const total = roster.filter(member => member.returned).length;
   const label = total + ' / ' + roster.length;
   if (count.textContent !== label) count.textContent = label;
+}
+
+function taskRows(placements) {
+  return placements.map(({ multiplier, names }, index) => {
+    const row = element('p', 'task-placement');
+    const place = ['Last', 'Second to last', 'Third to last'][index];
+    row.append(element('span', '', place + ' · ' + multiplier + '×'), element('strong', '', names.join(' & ')));
+    return row;
+  });
+}
+
+function taskResults(content, { key, placements }, dispatch) {
+  content.classList.add('task-results');
+  const ledger = element('div', 'task-ledger');
+  ledger.append(...taskRows(placements));
+  content.append(element('h2', 'screen-statement', 'Task results'), ledger,
+    button('Next', () => dispatch({ type: 'acknowledge-task', key })));
 }
 
 function taskScreen(content, state, dispatch) {
@@ -289,13 +511,7 @@ function taskScreen(content, state, dispatch) {
     const heading = element('h2', 'section-title', 'Task results');
     heading.id = 'task-results';
     result.setAttribute('aria-labelledby', heading.id);
-    result.append(heading);
-    for (const [index, { multiplier, names }] of placements.entries()) {
-      const row = element('p', 'task-placement');
-      const place = ['Last', 'Second to last', 'Third to last'][index];
-      row.append(element('span', '', place + ' · ' + multiplier + '×'), element('strong', '', names.join(' & ')));
-      result.append(row);
-    }
+    result.append(heading, ...taskRows(placements));
     const acknowledge = () => dispatch({ type: 'acknowledge-task', key });
     const actions = element('div', 'dialog-actions');
     actions.append(button('Continue', acknowledge));
@@ -486,7 +702,7 @@ function openRoleAction(app, controls, dispatch, role) {
       const targetId = select.value;
       if (type !== 'sheriff-kill') return submit({ type, targetId, sequence });
       const name = select.selectedOptions[0].textContent;
-      const confirm = button('Eliminate player', () => submit({ type, targetId }), { variant: 'destructive' });
+      const confirm = button('Eliminate player', () => submit({ type, targetId, confirmed: true }), { variant: 'destructive' });
       dialog.replaceChildren(element('h2', 'section-title', `Eliminate ${name}?`),
         element('p', '', 'This uses your only elimination.'), status, actions);
       actions.replaceChildren(confirm, cancel);
@@ -515,16 +731,29 @@ function openRoleAction(app, controls, dispatch, role) {
   dialog.showModal();
 }
 
-function renderMessage(app, message, dispatch) {
+function renderMessage(app, message, dispatch, gathering) {
   const previous = document.querySelector('dialog[data-message-id]');
   if (previous && previous.dataset.messageId === message?.id) return;
+  previous?.close();
   previous?.remove();
   if (!message) return;
-  const { dialog, actions } = roleDialog(`Message from ${message.from}`);
+  const title = message.from ? `Message from ${message.from}` : message.order ? 'Gang Boss order' : 'Message';
+  const { dialog, actions } = roleDialog(title);
   dialog.dataset.messageId = message.id;
   dialog.insertBefore(element('p', 'dispatch-text', message.message), actions);
-  const dismiss = () => dispatch({ type: 'dismiss-dispatch', messageId: message.id });
-  actions.append(button('Dismiss', dismiss));
+  const dismiss = async () => {
+    if (close.disabled) return;
+    close.disabled = true;
+    await dispatch({ type: 'dismiss-dispatch', messageId: message.id, gathering });
+    close.disabled = false;
+  };
+  const close = button(message.from ? 'Dismiss' : '×', dismiss, { variant: message.from ? 'primary' : 'secondary' });
+  if (message.from) actions.append(close);
+  else {
+    close.setAttribute('aria-label', 'Dismiss message');
+    dialog.classList.add('saloon-message');
+    actions.replaceWith(close);
+  }
   dialog.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
   app.after(dialog);
   dialog.showModal();
@@ -545,20 +774,51 @@ export function createScreenRenderer(app, dispatch) {
   let displayedCheck;
   let previousCount = 0;
   let highlightTimer;
-  const checksButton = button('', () => dispatch({ type: 'observer-checks' }), { variant: 'secondary' });
-  const bell = element('span', 'observation-bell');
-  bell.setAttribute('aria-hidden', 'true');
-  const badge = element('span', 'observation-count');
-  checksButton.append(bell, 'Observations', badge);
-  checksButton.classList.add('observation-bar');
-  checksButton.dataset.observerChecks = '';
+  let checksButton, badge, status;
 
   return (state, seconds, force = false) => {
+    if (publicReveal(state)) {
+      // Only the outward-facing fields can reach the shell, including when
+      // a private page or a dialog outside #app was already open.
+      const { screen, count, reveal, task } = state;
+      if (screen === 'task-results') state = { screen, task: { key: task.key, placements: task.placements } };
+      else if (screen === 'task-waiting') state = { screen };
+      else if (screen.startsWith('showdown-')) {
+        state = { screen, progression: { gathering: state.progression.gathering }, outcome: state.outcome, achievements: state.achievements };
+      } else if (screen === 'sheriff-reveal') state = { screen, progression: state.progression };
+      else {
+        const { voteResult } = state;
+        state = { screen, count, reveal: { id: reveal.id, result: reveal.result } };
+        if (screen === 'vote-results') {
+          const { choices, eliminatedName, standings } = voteResult;
+          state.voteResult = choices ? { choices: choices.map(({ name, choice }) => ({ name, choice })) }
+            : { eliminatedName, standings: standings.map(({ name, votes }) => ({ name, votes })) };
+        }
+      }
+      returnScreen = null;
+      displayedCheck = null;
+      document.querySelectorAll('body > .game-dialog, .paper-reveal').forEach(node => node.remove());
+      if (status) status.textContent = '';
+      previousCount = 0;
+    }
     const { observerChecks, openObserverCheck, killTask, dispatchMessage, ...page } = state;
     const count = observerChecks?.count ?? 0;
-    const showBar = showsObservations(state);
-    const status = document.getElementById('observation-status');
-    status.hidden = !showBar;
+    const showBar = state.legacy && showsObservations(state);
+    if (showBar && !status) {
+      status = element('div', 'visually-hidden');
+      status.id = 'observation-status';
+      status.setAttribute('role', 'status');
+      status.setAttribute('aria-atomic', 'true');
+      app.after(status);
+      checksButton = button('', () => dispatch({ type: 'observer-checks' }), { variant: 'secondary' });
+      const bell = element('span', 'observation-bell');
+      bell.setAttribute('aria-hidden', 'true');
+      badge = element('span', 'observation-count');
+      checksButton.append(bell, 'Observations', badge);
+      checksButton.classList.add('observation-bar');
+      checksButton.dataset.observerChecks = '';
+    }
+    if (status) status.hidden = !showBar;
     if (showBar && count !== previousCount) {
       badge.textContent = String(count);
       const summary = count === 1 ? '1 pending observation' : `${count} pending observations`;
@@ -572,8 +832,9 @@ export function createScreenRenderer(app, dispatch) {
       previousCount = count;
     }
     const openAction = document.querySelector('dialog[data-role-action]');
-    if (openAction && openAction.dataset.roleAction !== state.roleControls?.type) openAction.close();
-    renderMessage(app, dispatchMessage, dispatch);
+    const controls = state.ability ?? state.roleControls;
+    if (openAction && openAction.dataset.roleAction !== controls?.type) openAction.close();
+    renderMessage(app, dispatchMessage, dispatch, state.progression?.gathering);
     if (openObserverCheck) {
       if (!displayedCheck) returnScreen = app.firstElementChild;
       const checkSignature = JSON.stringify(openObserverCheck);
@@ -609,7 +870,7 @@ export function createScreenRenderer(app, dispatch) {
       const header = shell.querySelector('.game-header');
       if (checksButton.parentNode !== header) header.append(checksButton);
     } else {
-      checksButton.remove();
+      checksButton?.remove();
     }
     if (displayedCheck && shell.dataset.screen === returnScreen?.dataset.screen && !shell.querySelector('dialog[open]')) {
       (showBar && count ? checksButton : shell.querySelector('.brand'))?.focus();
@@ -635,7 +896,7 @@ function renderScreen(app, state, dispatch) {
     link.setAttribute('aria-pressed', String(state.page === page || (page === 'missions' && state.screen === 'S06')));
     header.append(link);
   }
-  if (state.screen !== 'welcome' && state.screen !== 'game-info') shell.append(header);
+  if (!['welcome', 'game-info', 'sheriff-reveal'].includes(state.screen)) shell.append(header);
   const content = element(['S00', 'S01'].includes(state.screen) ? 'form' : 'div', 'screen-content');
 
   if (state.screen === 'welcome') {
@@ -769,8 +1030,8 @@ function renderScreen(app, state, dispatch) {
     goals.append(element('p', '', 'You have two goals tonight:'), list);
     brief.append(heading,
       element('p', '', 'Everyone has a part to play. In the next screen, you’ll discover yours.'),
-      goals,
-      element('p', '', 'If you are voted out, there is a way to return for the final roundtable...stay tuned...'));
+      goals);
+    if (state.legacy) brief.append(element('p', '', 'If you are voted out, there is a way to return for the final roundtable...stay tuned...'));
     const reveal = button(state.waitingForHost ? 'Waiting for the host to start' : 'Reveal my role', () => revealPaper(app, () => dispatch({ type: 'reveal-role' }), 'S02'));
     reveal.disabled = Boolean(state.waitingForHost);
     reveal.classList.add('screen-action');
@@ -788,7 +1049,7 @@ function renderScreen(app, state, dispatch) {
       : 'Eliminate every Outlaw before ending the final roundtable.';
     const role = roles[info.role];
     list.append(assignmentCard('Team', info.team, teamGoal),
-      assignmentCard('Role', info.role, role?.character, info.roleTask ?? formatRoleTask(info.role)));
+      assignmentCard('Role', info.role, role?.character, info.roleTask ?? formatRoleTask(info.role, { legacy: state.legacy })));
     if (info.otherOutlaws) list.append(assignmentCard('Other Outlaws', String(info.otherOutlaws.length), ...info.otherOutlaws));
     list.append(missionCard(info));
     content.append(list);
@@ -805,12 +1066,18 @@ function renderScreen(app, state, dispatch) {
 
   if (state.screen === 'mission-briefing') {
     const brief = element('div', 'game-brief mission-briefing');
-    const heading = element('h2', 'screen-statement', 'In the saloon, you have missions:');
+    const heading = element('h2', 'screen-statement', state.legacy ? 'In the saloon, you have missions:' : 'Your missions');
     heading.tabIndex = -1;
     const roles = element('ul', 'briefing-goals');
-    roles.append(
-      element('li', '', 'Observer - you will be pinged throughout the night to observe secret missions, drinks, and other nefarious activities'),
-      element('li', '', "Spy - you are spying on your target to figure out what their secret mission is. if you guess it, they don't make it to the roundtable."));
+    if (state.legacy) {
+      roles.append(
+        element('li', '', 'Observer - you will be pinged throughout the night to observe secret missions, drinks, and other nefarious activities'),
+        element('li', '', "Spy - you are spying on your target to figure out what their secret mission is. if you guess it, they don't make it to the roundtable."));
+    } else {
+      roles.append(
+        element('li', '', 'Carry out your secret mission in person. At each gathering, report whether you’ve finished it.'),
+        element('li', '', 'Spy on your target. If your final guess matches their secret mission, they’re out of the final circle.'));
+    }
     brief.append(heading, roles);
     const reveal = button('Reveal my missions', () => revealPaper(app, () => dispatch({ type: 'reveal-missions' }), 'S06'));
     reveal.disabled = !state.canRevealMissions;
@@ -821,19 +1088,33 @@ function renderScreen(app, state, dispatch) {
 
   if (state.screen === 'S06') {
     content.classList.add('missions-content');
-    content.append(missionCard(state.information),
-      assignmentCard('You spy on', state.missions.spiesOn, 'Log your guess during discussion. You can change it until the final roundtable, when a correct guess eliminates this person.'));
+    content.append(missionCard(state.information));
+    const instructions = state.legacy
+      ? 'Log your guess during discussion. You can change it until the final roundtable, when a correct guess eliminates this person.'
+      : 'While you’re alive, you can keep or change your guess at each gathering. Only your final guess counts at the Showdown.';
+    if (state.missions.spiesOn) content.append(assignmentCard('You spy on', state.missions.spiesOn, instructions));
   }
 
-  if (state.screen === 'vote-results') voteResultsScreen(content, state.voteResult, dispatch);
-  if (state.screen === 'night-vote') ballotScreen(content, state.vote, dispatch);
+  if (state.screen === 'characters') characterScreen(app, content, state, dispatch);
+  if (state.screen === 'character-waiting') waitingScreen(content);
+  if (state.screen === 'sheriff-reveal' || state.screen.startsWith('reveal-')) revealScreen(content, state, dispatch);
+  if (state.screen === 'task-waiting' || state.screen === 'drink-waiting') waitingScreen(content);
+  if (state.screen === 'task-results') taskResults(content, state.task, dispatch);
+  if (state.screen === 'vote-results') voteResultsScreen(content, state, dispatch);
+  if (state.screen === 'night-vote') ballotScreen(content, state, dispatch);
   const holdingAfterTask = state.screen === 'task-event' && state.task.stage === 'waiting-drinks';
   if (state.screen === 'task-event' && !holdingAfterTask) taskScreen(content, state, dispatch);
-  if (state.screen === 'S07' || holdingAfterTask) {
+  if (state.screen === 'S07' && !state.discussion) {
+    freePlayScreen(content, state);
+    if (state.draft) composer(content, state, dispatch);
+  }
+  const discussing = state.screen === 'S07' && state.discussion;
+  if (discussing || holdingAfterTask || state.screen === 'discussion') {
     content.classList.add('discussion-content', 'discussion-overview');
     content.append(element('h2', 'screen-statement', 'Discuss your suspicions'));
+    if (state.screen === 'discussion') content.append(element('p', 'discussion-time', 'Voting in 2 minutes'));
   }
-  if (state.screen === 'S07') {
+  if (discussing) {
     if (state.dead) content.append(element('p', '', state.votedOut ? 'You were voted out.' : "You've been killed."));
     for (const [page, labelFor] of Object.entries(discussionPages)) {
       if (!canOpenDiscussionPage(state, page)) continue;
@@ -852,10 +1133,10 @@ function renderScreen(app, state, dispatch) {
     }
   }
   if (['S02', 'S07'].includes(state.screen)) {
-    if (state.information.roleProgress) {
+    if (state.information.roleProgress && (state.legacy || state.screen === 'S02')) {
       const progress = element('p', 'game-panel', state.information.roleProgress);
       progress.dataset.roleProgress = '';
-      content.append(progress);
+      (content.querySelector('.role-details') ?? content).append(progress);
     }
     if (state.roleControls) {
       const label = roleActionLabels[state.roleControls.type];
@@ -903,9 +1184,15 @@ function renderScreen(app, state, dispatch) {
     const card = element('div', 'drink-card');
     const amountLine = element('p', 'drink-amount', formatDrinkServing(amount));
     card.append(title, amountLine);
-    content.append(card,
-      button(playerName ? `I saw ${playerName} drink it` : 'I drank this amount',
-        () => dispatch(playerName ? { type: 'verify-check', checkId: id } : { type: 'report-drink', drinkId: id })), status);
+    content.append(card);
+    if (state.legacy) {
+      content.append(button(playerName ? `I saw ${playerName} drink it` : 'I drank this amount',
+        () => dispatch(playerName ? { type: 'verify-check', checkId: id } : { type: 'report-drink', drinkId: id })));
+    } else {
+      content.append(button('I drank this amount', () => dispatch({ type: 'acknowledge-drink', drinkId: id })),
+        button('Pass', () => dispatch({ type: 'pass-drink', drinkId: id }), { variant: 'secondary' }));
+    }
+    content.append(status);
     if (state.page === 'observer-checks' || state.page === 'open-drink') {
       content.append(button('Back', () => dispatch({ type: 'back' }), { variant: 'secondary' }));
     }
@@ -923,16 +1210,26 @@ function renderScreen(app, state, dispatch) {
   const previousScreen = app.firstElementChild?.dataset.screen;
   const previousTaskStep = app.firstElementChild?.dataset.taskStep;
   if (state.screen === 'task-event') shell.dataset.taskStep = [state.task.key, state.task.stage].join('/');
+  if (state.screen === 'night-vote') shell.dataset.voteId = state.vote.id;
   const previousSelect = app.querySelector('select');
   const currentSelect = shell.querySelector('select');
   if (previousSelect && currentSelect && previousScreen === state.screen &&
       ((state.screen === 'spy' && previousSelect.dataset.savedGuess === currentSelect.dataset.savedGuess) ||
+       (state.screen === 'night-vote' && state.progression && app.firstElementChild.dataset.voteId === state.vote.id) ||
        (state.screen === 'task-event' && previousTaskStep === shell.dataset.taskStep))) {
-    currentSelect.value = previousSelect.value;
+    currentSelect.value = [...currentSelect.options].some(option => option.value === previousSelect.value) ? previousSelect.value : '';
     currentSelect.dispatchEvent(new Event('change'));
   }
   const previousDrink = app.firstElementChild?.dataset.drinkId;
   app.replaceChildren(shell);
+  if (publicReveal(state) || state.screen === 'reveal-input' || state.screen === 'drink-waiting'
+      || (state.progression && (state.screen.startsWith('showdown-') || (state.screen === 'night-vote' && previousScreen !== state.screen)))
+      || ['characters', 'character-waiting', 'discussion'].includes(state.screen)) {
+    const heading = content.querySelector('h2');
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
   if (state.screen === 'drink' && previousDrink !== shell.dataset.drinkId) {
     content.querySelector('.drink-card').classList.add('drink-arrival');
     content.querySelector('h2').focus();
@@ -964,8 +1261,18 @@ export function createNavigation() {
   let lastDrinkId;
   let lastVoteId;
   let lastShowdownScreen = null;
+  let lastRevealId;
+  let lastCharacterScreen = null;
   return {
     view(state) {
+      const characterScreen = state.progression?.step === 'characters' ? state.screen : null;
+      if (characterScreen !== lastCharacterScreen) page = null;
+      lastCharacterScreen = characterScreen;
+      if (state.reveal?.id !== lastRevealId || publicReveal(state)) {
+        page = null;
+        checkId = null;
+        lastRevealId = state.reveal?.id;
+      }
       const step = state.task && [state.task.key, state.task.stage].join('/');
       const voteId = state.vote?.id ?? (state.voteResult && state.voteResult.id + '/results');
       const showdownScreen = state.screen.startsWith('showdown-') ? state.screen : null;
@@ -997,6 +1304,7 @@ export function createNavigation() {
       return view;
     },
     navigate(action, state) {
+      if (publicReveal(state)) return;
       if (action === 'observer-checks' && state.observerChecks) {
         checkId = state.observerChecks.next.id;
         return '.screen-statement';

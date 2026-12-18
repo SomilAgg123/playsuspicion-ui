@@ -107,50 +107,6 @@ function missionCard(info) {
   return card;
 }
 
-function publicReveal(screen) {
-  return screen.startsWith('reveal-') && screen !== 'reveal-input';
-}
-
-function revealScreen(content, { screen, count, reveal }, dispatch) {
-  content.classList.add('saloon-reveal');
-  const action = { revealId: reveal.id };
-  if (screen === 'reveal-input') {
-    const question = element('h2', 'screen-statement', reveal.question);
-    const choices = element('div', 'reveal-choices');
-    for (const { id, label } of reveal.choices) {
-      choices.append(button(label, () => dispatch({ ...action, type: 'submit-answer', answer: id })));
-    }
-    content.append(question, choices);
-    return;
-  }
-  if (screen === 'reveal-waiting') {
-    const waiting = element('h2', 'screen-statement', 'Waiting for everyone to finish.');
-    const dial = element('div', 'reveal-dial');
-    dial.setAttribute('aria-hidden', 'true');
-    content.append(dial, waiting);
-    return;
-  }
-  if (screen === 'reveal-countdown') {
-    const dial = element('div', 'reveal-dial');
-    dial.append(element('h2', 'reveal-number', String(count)));
-    content.append(dial);
-    return;
-  }
-  const result = screen === 'reveal-result';
-  const text = result ? reveal.result : 'REVEAL';
-  const stamp = element('div', 'reveal-stamp');
-  const word = element('h2', 'reveal-word', text);
-  const longest = Math.max(...text.split(/\s+/).map(part => part.length));
-  if (longest < text.length) word.dataset.pair = '';
-  word.dataset.size = longest <= 5 ? 'short' : longest <= 7 ? 'medium' : longest <= 8 ? 'long' : 'full';
-  const ornament = element('div', 'reveal-rule');
-  ornament.setAttribute('aria-hidden', 'true');
-  ornament.append(element('span', 'reveal-star'));
-  stamp.append(ornament, word, ornament.cloneNode(true));
-  content.append(stamp);
-  if (result) content.append(button('Next', () => dispatch({ ...action, type: 'reveal-next' })));
-}
-
 function ballotScreen(content, vote, dispatch) {
   content.classList.add('discussion-content', 'vote-content');
   const circle = vote.kind === 'circle';
@@ -598,17 +554,6 @@ export function createScreenRenderer(app, dispatch) {
   checksButton.dataset.observerChecks = '';
 
   return (state, seconds, force = false) => {
-    if (publicReveal(state.screen)) {
-      // Only the outward-facing fields can reach the shell, including when
-      // a private page or a dialog outside #app was already open.
-      const { screen, count, reveal: { id, result } } = state;
-      state = { screen, count, reveal: { id, result } };
-      returnScreen = null;
-      displayedCheck = null;
-      document.querySelectorAll('body > .game-dialog, .paper-reveal').forEach(node => node.remove());
-      document.getElementById('observation-status').textContent = '';
-      previousCount = 0;
-    }
     const { observerChecks, openObserverCheck, killTask, dispatchMessage, ...page } = state;
     const count = observerChecks?.count ?? 0;
     const showBar = showsObservations(state);
@@ -880,7 +825,6 @@ function renderScreen(app, state, dispatch) {
       assignmentCard('You spy on', state.missions.spiesOn, 'Log your guess during discussion. You can change it until the final roundtable, when a correct guess eliminates this person.'));
   }
 
-  if (state.screen.startsWith('reveal-')) revealScreen(content, state, dispatch);
   if (state.screen === 'vote-results') voteResultsScreen(content, state.voteResult, dispatch);
   if (state.screen === 'night-vote') ballotScreen(content, state.vote, dispatch);
   const holdingAfterTask = state.screen === 'task-event' && state.task.stage === 'waiting-drinks';
@@ -989,12 +933,6 @@ function renderScreen(app, state, dispatch) {
   }
   const previousDrink = app.firstElementChild?.dataset.drinkId;
   app.replaceChildren(shell);
-  if (state.screen.startsWith('reveal-')) {
-    const heading = content.querySelector('h2');
-    heading.tabIndex = -1;
-    heading.focus({ preventScroll: true });
-    window.scrollTo(0, 0);
-  }
   if (state.screen === 'drink' && previousDrink !== shell.dataset.drinkId) {
     content.querySelector('.drink-card').classList.add('drink-arrival');
     content.querySelector('h2').focus();
@@ -1026,14 +964,8 @@ export function createNavigation() {
   let lastDrinkId;
   let lastVoteId;
   let lastShowdownScreen = null;
-  let lastRevealId;
   return {
     view(state) {
-      if (state.reveal?.id !== lastRevealId || publicReveal(state.screen)) {
-        page = null;
-        checkId = null;
-        lastRevealId = state.reveal?.id;
-      }
       const step = state.task && [state.task.key, state.task.stage].join('/');
       const voteId = state.vote?.id ?? (state.voteResult && state.voteResult.id + '/results');
       const showdownScreen = state.screen.startsWith('showdown-') ? state.screen : null;
@@ -1065,7 +997,6 @@ export function createNavigation() {
       return view;
     },
     navigate(action, state) {
-      if (publicReveal(state.screen)) return;
       if (action === 'observer-checks' && state.observerChecks) {
         checkId = state.observerChecks.next.id;
         return '.screen-statement';

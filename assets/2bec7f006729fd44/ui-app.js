@@ -1,5 +1,5 @@
 import { applyTheme, createIntro, formatTime, createScreenRenderer, createNavigation } from './screens.js';
-import { act, tick, createScenario, createRevealScenario, acceptsPassword, remainingSeconds } from './scenario.js';
+import { act, tick, createScenario, acceptsPassword, remainingSeconds } from './scenario.js';
 
 applyTheme();
 const app = document.getElementById('app');
@@ -7,8 +7,7 @@ const intro = createIntro();
 const sessionKey = 'suspicion-ui-unlocked';
 let savedEntry;
 try { savedEntry = sessionStorage.getItem(sessionKey); } catch {}
-const params = new URLSearchParams(location.search);
-const requestedTeam = params.get('team');
+const requestedTeam = new URLSearchParams(location.search).get('team');
 const initialTeam = requestedTeam ?? savedEntry;
 let state = {
   screen: 'S00', sampleTeam: initialTeam === 'townsfolk' ? 'townsfolk' : 'outlaws',
@@ -44,7 +43,7 @@ function dispatch(action) {
       return;
     }
     try { sessionStorage.setItem(sessionKey, action.team); } catch {}
-    state = params.get('reveal') === '1' ? createRevealScenario(action.team) : createScenario(action.team);
+    state = createScenario(action.team);
   } else {
     if (action.type === 'join' && state.otherPlayers.some(player => player.name.toLowerCase() === action.name.toLowerCase())) return 'NAME_TAKEN';
     const next = act(state, action, performance.now());

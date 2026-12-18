@@ -1,4 +1,3 @@
-import { revealFrame, revealTiming } from './reveal.js';
 import { missions } from './missions.js';
 import { killPrompts, KILL_WINDOW_MS, defaultTaskTriggerBudget, needsTaskPartner, taskPlacements, publicTaskPlacements } from './party-tasks.js';
 import { canBeBarkeep } from './roles.js';
@@ -23,35 +22,9 @@ export function createScenario(team = 'outlaws') {
   };
 }
 
-export function createRevealScenario(team) {
-  return {
-    ...createScenario(team), screen: 'reveal-input', canViewRole: true, arrived: true,
-    player: { name: 'Alex', drunkNumber: 6, drinkingPlan: 'buzz' }, missions: { spiesOn: 'Bea' },
-    reveal: { id: 'sample-reveal', question: 'Were you killed?',
-      choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }] },
-  };
-}
-
-function sampleReveal(state, now) {
-  const { timing, nextAt } = state;
-  if (nextAt !== undefined) {
-    if (now < nextAt) return state;
-    const { reveal, nextAt: finished, ...privateView } = state;
-    return { ...privateView, screen: 'S07' };
-  }
-  if (!timing) return state;
-  if (now >= timing.resultAt) {
-    const { timing: elapsed, sampleResult: result, count, ...rest } = state;
-    return { ...rest, screen: 'reveal-result', reveal: { id: state.reveal.id, result } };
-  }
-  const { screen, count } = revealFrame(timing, now);
-  return screen === state.screen && count === state.count ? state : { ...state, screen, count };
-}
-
 export function acceptsPassword(value) { return typeof value === 'string' && value.trim().toLowerCase() === 'outlaws'; }
 
 export function tick(state, now, randomInt = max => Math.floor(Math.random() * max)) {
-  if (state.reveal) return sampleReveal(state, now);
   if (now >= state.drinkVerificationAt) state = { ...state, drinkVerificationAt: undefined };
   state = nextSampleDrink(state);
   if (state.killTask && now >= state.killTask.endsAt) state = { ...state, killTask: undefined };
@@ -119,18 +92,6 @@ export function tick(state, now, randomInt = max => Math.floor(Math.random() * m
 
 export function act(current, action, now, randomInt = max => Math.floor(Math.random() * max)) {
   const state = tick(current, now, randomInt);
-  if (state.reveal) {
-    const { id, choices } = state.reveal;
-    if (action.revealId !== id) return state;
-    if (state.screen === 'reveal-input' && action.type === 'submit-answer' && choices.some(choice => choice.id === action.answer)) {
-      return { ...state, screen: 'reveal-waiting', reveal: { id }, timing: revealTiming(now + 1000),
-        sampleResult: action.answer === 'yes' ? 'DEAD' : 'ALIVE' };
-    }
-    if (state.screen === 'reveal-result' && action.type === 'reveal-next') {
-      return { ...state, screen: 'reveal-waiting', reveal: { id }, nextAt: now + 1800 };
-    }
-    return state;
-  }
   if (action.type === 'showdown-continue' && state.screen === 'showdown-announcement' && action.step === 'announcement') {
     return { ...state, screen: 'showdown-instructions' };
   }

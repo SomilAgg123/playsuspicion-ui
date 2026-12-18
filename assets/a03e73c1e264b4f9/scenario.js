@@ -1,7 +1,8 @@
+import { collectiveQuestion, revealFrame, revealTiming } from './reveal.js';
 import { missions } from './missions.js';
 import { killPrompts, KILL_WINDOW_MS, defaultTaskTriggerBudget, needsTaskPartner, taskPlacements, publicTaskPlacements } from './party-tasks.js';
 import { canBeBarkeep } from './roles.js';
-import { drawEventDrinks, taskDrinkAssignments } from './drinking-plans.js';
+import { drawEventDrinks, saloonBasePortions, taskDrinkAssignments } from './drinking-plans.js';
 
 const names = ['Priya', 'Sam', 'Chad', 'Maya', 'Jordan', 'Bea', 'Lee'];
 
@@ -9,7 +10,7 @@ const triggerBudget = defaultTaskTriggerBudget(names.length + 1);
 // The solo walkthrough joins a sample room three qualifying events before Showdown.
 const startingTriggers = triggerBudget - 3;
 
-export function createScenario(team = 'outlaws') {
+export function createScenario(team = 'outlaws', { legacy = false } = {}) {
   return {
     screen: 'S01', canJoin: true, canViewRole: false, player: { name: '', drunkNumber: null },
     information: {
@@ -18,13 +19,77 @@ export function createScenario(team = 'outlaws') {
       mission: 'Get Chad to say "monster mash"',
     },
     otherPlayers: names.map((name, index) => ({ id: `sample-${index}`, name })),
-    arrived: false, triggerCount: startingTriggers,
+    arrived: false, legacy, triggerCount: startingTriggers,
   };
+}
+
+export function createRevealScenario(team, step = 'deaths', spyGuess) {
+  const spiesOn = 'Bea';
+  const { question, choices } = collectiveQuestion(step, { spiesOn, spyGuess, hasMission: true });
+  return {
+    ...createScenario(team), screen: 'reveal-input', canViewRole: true, arrived: true,
+    player: { name: 'Alex', drunkNumber: 6, drinkingPlan: 'buzz' }, missions: { spiesOn },
+    progression: { gathering: spyGuess == null ? 1 : 2, step },
+    reveal: { id: 'sample-reveal', question, choices },
+  };
+}
+
+function sampleDrinks(state, now, placements) {
+  const players = sampleRoster(state);
+  const portions = saloonBasePortions(players.length);
+  // Keep the visitor in each sample draw so both private responses can be exercised.
+  const assignments = placements ? taskDrinkAssignments(placements, players, portions)
+    : drawEventDrinks(players, () => 0, portions);
+  const own = assignments.find(item => item.playerId === 'self');
+  const steps = { deaths: 'death-drinks', 'group-task': 'task-drinks', 'spy-guesses': 'spy-drinks', 'mission-reports': 'mission-drinks' };
+  const step = steps[state.progression.step];
+  const progression = { ...state.progression, step };
+  return own ? { ...state, progression, screen: 'drink', drink: { id: step, amount: own.amount } }
+    : { ...state, progression, screen: 'drink-waiting', nextAt: now + 1800 };
+}
+
+function afterDrinks(state, now) {
+  const { progression, nextAt, ...rest } = state;
+  if (progression.step === 'death-drinks') {
+    return { ...rest, screen: 'task-event', progression: { ...progression, step: 'group-task' },
+      task: { key: 'birthday', stage: 'ready' }, taskStartedAt: now, finishOrder: [] };
+  }
+  if (progression.step === 'mission-drinks') {
+    return { ...rest, screen: 'S07', progression: { ...progression, step: 'characters' } };
+  }
+  const step = progression.step === 'task-drinks' ? 'spy-guesses' : 'mission-reports';
+  const { question, choices, result } = collectiveQuestion(step, { dead: state.dead, spiesOn: state.missions.spiesOn, hasMission: true });
+  const view = { ...rest, progression: { ...progression, step } };
+  return choices ? { ...view, screen: 'reveal-input', reveal: { id: step, question, choices } }
+    : { ...view, screen: 'reveal-waiting', reveal: { id: step }, timing: revealTiming(now + 1000), sampleResult: result };
+}
+
+function sampleReveal(state, now) {
+  const { timing, nextAt } = state;
+  if (nextAt !== undefined) {
+    if (now < nextAt) return state;
+    const { reveal, nextAt: finished, ...privateView } = state;
+    return sampleDrinks(privateView, now);
+  }
+  if (!timing) return state;
+  if (now >= timing.resultAt) {
+    const { timing: elapsed, sampleResult: result, count, ...rest } = state;
+    return { ...rest, screen: 'reveal-result', reveal: { id: state.reveal.id, result } };
+  }
+  const { screen, count } = revealFrame(timing, now);
+  return screen === state.screen && count === state.count ? state : { ...state, screen, count };
 }
 
 export function acceptsPassword(value) { return typeof value === 'string' && value.trim().toLowerCase() === 'outlaws'; }
 
 export function tick(state, now, randomInt = max => Math.floor(Math.random() * max)) {
+  if (state.reveal) return sampleReveal(state, now);
+  if (state.screen === 'drink-waiting' && now >= state.nextAt) return afterDrinks(state, now);
+  if (state.screen === 'task-waiting' && now >= state.nextAt) {
+    const { task, nextAt, finishOrder, taskStartedAt, samplePlacements, ...rest } = state;
+    return sampleDrinks(rest, now, samplePlacements);
+  }
+  if (state.progression && state.progression.step !== 'group-task') return state;
   if (now >= state.drinkVerificationAt) state = { ...state, drinkVerificationAt: undefined };
   state = nextSampleDrink(state);
   if (state.killTask && now >= state.killTask.endsAt) state = { ...state, killTask: undefined };
@@ -76,7 +141,7 @@ export function tick(state, now, randomInt = max => Math.floor(Math.random() * m
     }
     if (roster.some((member, index) => member !== vote.roster[index])) return { ...state, vote: { ...vote, roster } };
   }
-  if (state.screen === 'task-event') {
+  if (state.screen === 'task-event' || state.screen === 'task-waiting') {
     if (state.task.stage === 'waiting-drinks' && now >= state.transitionAt) {
       if (state.drinkVerificationAt != null || state.sampleChecks?.some(check => check.id === 'task-observed')) return state;
       return { ...state, screen: 'S07', task: undefined, transitionAt: undefined, voteDueAt: now + 5000 };
@@ -92,6 +157,27 @@ export function tick(state, now, randomInt = max => Math.floor(Math.random() * m
 
 export function act(current, action, now, randomInt = max => Math.floor(Math.random() * max)) {
   const state = tick(current, now, randomInt);
+  if (state.reveal) {
+    const { id, choices } = state.reveal;
+    if (action.revealId !== id) return state;
+    const selected = choices?.find(choice => choice.id === action.answer);
+    if (state.screen === 'reveal-input' && action.type === 'submit-answer' && selected) {
+      const information = selected.result === 'COMPLETE' ? { ...state.information, missionConfirmed: true } : state.information;
+      return { ...state, information, screen: 'reveal-waiting', reveal: { id }, timing: revealTiming(now + 1000),
+        dead: state.dead || selected.result === 'DEAD', sampleResult: selected.result };
+    }
+    if (state.screen === 'reveal-result' && action.type === 'reveal-next') {
+      return { ...state, screen: 'reveal-waiting', reveal: { id }, nextAt: now + 1800 };
+    }
+    return state;
+  }
+  if (state.progression && state.screen === 'drink' && state.drink.id === action.drinkId
+      && ['acknowledge-drink', 'pass-drink'].includes(action.type)) {
+    return { ...state, screen: 'drink-waiting', drink: undefined, nextAt: now + 1800 };
+  }
+  if (state.screen === 'task-results' && action.type === 'acknowledge-task' && action.key === state.task.key) {
+    return { ...state, screen: 'task-waiting', nextAt: now + 1800 };
+  }
   if (action.type === 'showdown-continue' && state.screen === 'showdown-announcement' && action.step === 'announcement') {
     return { ...state, screen: 'showdown-instructions' };
   }
@@ -146,6 +232,11 @@ export function act(current, action, now, randomInt = max => Math.floor(Math.ran
     return { ...state, screen: 'S06', missions: { spiesOn: 'Bea' } };
   }
   if (action.type === 'finish-missions' && state.screen === 'S06') {
+    if (!state.legacy) {
+      const view = { ...state, screen: 'S07', progression: { gathering: 0, step: 'free-play' } };
+      if (state.information.team === 'Outlaws') view.killOrders = [{ target: 'Chad', promptKey: 'high-five' }];
+      return view;
+    }
     const sampleReport = { kind: 'mission', id: 'sample-mission', playerName: 'Jordan', mission: 'Give Sam a hug' };
     const roleControls = state.information.role === 'The Barkeep'
       ? { type: 'report-toast', sequence: 0, candidates: state.otherPlayers } : undefined;
@@ -234,7 +325,9 @@ function sampleRoster(state) {
 function sampleFinish(state, ids) {
   const finishOrder = [...state.finishOrder, ...ids];
   const next = { ...state, finishOrder, task: { ...state.task, stage: finishOrder.includes('self') ? 'waiting' : 'ready' } };
-  if (finishOrder.length < state.otherPlayers.length + 1) return next;
+  if (finishOrder.length < state.otherPlayers.length + 1) {
+    return state.progression && next.task.stage === 'waiting' ? { ...next, screen: 'task-waiting' } : next;
+  }
   if (needsTaskPartner(state.task.key, finishOrder.length)) {
     if (finishOrder.at(-1) === 'self') return { ...next, task: { ...next.task, stage: 'partner', players: state.otherPlayers } };
     return sampleResults(next, finishOrder[0]);
@@ -245,6 +338,10 @@ function sampleFinish(state, ids) {
 function sampleResults(state, partnerId) {
   const players = sampleRoster(state);
   const placements = taskPlacements(state.finishOrder, partnerId);
+  if (state.progression) {
+    return { ...state, screen: 'task-results', samplePlacements: placements,
+      task: { key: state.task.key, stage: 'result', placements: publicTaskPlacements(placements, players) } };
+  }
   const taskQueue = [];
   for (const { playerId, amount } of taskDrinkAssignments(placements, players)) {
     const recipient = players.find(player => player.id === playerId);

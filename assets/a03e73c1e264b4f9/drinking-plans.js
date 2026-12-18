@@ -1,4 +1,4 @@
-import { defaultTaskTriggerBudget, expectedTaskPortions } from './party-tasks.js';
+import { defaultTaskTriggerBudget, expectedTaskPortions, partyTasks } from './party-tasks.js';
 
 function drinks(number) {
   return `${number} ${number === 1 ? 'drink' : 'drinks'}`;
@@ -50,28 +50,40 @@ export function planDescription(plan, drunkNumber) {
   return drunkNumber == null || !Number.isFinite(total) ? plan.hint : formatDrinkAmount(total);
 }
 
-export function eventDrinkAmount(player, rosterSize, expectedTriggers = defaultTaskTriggerBudget(rosterSize)) {
-  const multiplier = multiplierByPlan.get(player.drinkingPlan);
-  if (!player.joined || !(player.drunkNumber > 0 && multiplier > 0)) return 0;
-  const expectedPrompts = expectedTriggers / 2 + expectedTaskPortions(rosterSize);
-  return Math.max(1 / sipsPerDrink, player.drunkNumber * multiplier / expectedPrompts);
+export function saloonBasePortions(rosterSize) {
+  const scheduledDraws = 11;
+  const estimatedEliminationBallots = 2;
+  const tasks = 3;
+  return (scheduledDraws + estimatedEliminationBallots) / 2
+    + tasks * expectedTaskPortions(rosterSize) / Object.keys(partyTasks).length;
 }
 
-export function taskDrinkAssignments(placements, players, expectedTriggers) {
+export function legacyBasePortions(rosterSize, expectedTriggers = defaultTaskTriggerBudget(rosterSize)) {
+  return expectedTriggers / 2 + expectedTaskPortions(rosterSize);
+}
+
+export function eventDrinkAmount(player, basePortions) {
+  if (!player?.joined || player.left) return 0;
+  const multiplier = multiplierByPlan.get(player.drinkingPlan);
+  if (!(player.drunkNumber > 0 && multiplier > 0)) return 0;
+  return Math.max(1 / sipsPerDrink, player.drunkNumber * multiplier / basePortions);
+}
+
+export function taskDrinkAssignments(placements, players, basePortions = legacyBasePortions(players.length)) {
   const assignments = [];
   for (const { playerIds, multiplier } of placements) {
     for (const playerId of playerIds) {
       const player = players.find(member => member.id === playerId);
-      const portion = eventDrinkAmount(player, players.length, expectedTriggers);
+      const portion = eventDrinkAmount(player, basePortions);
       if (portion > 0) assignments.push({ playerId, amount: portion * multiplier });
     }
   }
   return assignments;
 }
 
-export function drawEventDrinks(players, randomInt, expectedTriggers) {
+export function drawEventDrinks(players, randomInt, basePortions = legacyBasePortions(players.length)) {
   const eligible = players.map(player => ({
-    playerId: player.id, amount: eventDrinkAmount(player, players.length, expectedTriggers),
+    playerId: player.id, amount: eventDrinkAmount(player, basePortions),
   })).filter(assignment => assignment.amount > 0);
   let needed = Math.floor(eligible.length / 2);
   if (eligible.length % 2) needed += randomInt(2);

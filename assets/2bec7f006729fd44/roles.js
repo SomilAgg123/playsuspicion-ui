@@ -2,8 +2,7 @@ export const roles = {
   'Gang Boss': {
     team: 'Outlaws',
     character: 'The leader of the Outlaws.',
-    task: 'Send one order to the other Outlaws per Saloon.',
-    legacyTask: 'At key moments, give orders to the Outlaws to steer to victory.',
+    task: 'At key moments, give orders to the Outlaws to steer to victory.',
   },
   'Hired Gun': {
     team: 'Outlaws',
@@ -19,8 +18,7 @@ export const roles = {
   'Saloon Gossip': {
     team: 'Outlaws',
     character: 'A troublemaker who thrives on distraction.',
-    task: 'Send one anonymous rumor to everyone per Saloon.',
-    legacyTask: 'Send rumors to everyone else in town.',
+    task: 'Send rumors to everyone else in town.',
   },
   Mussolini: {
     team: 'Outlaws',
@@ -36,8 +34,7 @@ export const roles = {
   Socrates: {
     team: 'Townsfolk',
     character: 'A wise and respected elder of the Townsfolk.',
-    task: 'Send one anonymous message of wisdom to everyone per Saloon.',
-    legacyTask: 'Share messages of wisdom throughout the night.',
+    task: 'Share messages of wisdom throughout the night.',
   },
   Trump: {
     team: 'Townsfolk',
@@ -53,8 +50,7 @@ export const roles = {
   Detective: {
     team: 'Townsfolk',
     character: 'A hired mind with the power to seek truth.',
-    task: 'Once tonight, look up another player during a Saloon to learn their team and role.',
-    legacyTask: 'Look up another player to learn their team and role.',
+    task: 'Look up another player to learn their team and role.',
   },
   'Lord Varys': {
     team: 'Townsfolk',
@@ -64,8 +60,7 @@ export const roles = {
   Sheriff: {
     team: 'Townsfolk',
     character: 'The law in a town full of suspects.',
-    task: 'Once tonight, eliminate someone you believe is an Outlaw during a Saloon.',
-    legacyTask: 'Once tonight, eliminate someone you believe is an Outlaw.',
+    task: 'Once tonight, eliminate someone you believe is an Outlaw.',
   },
   'The Lover': {
     team: 'Townsfolk',
@@ -76,8 +71,7 @@ export const roles = {
   'The Barkeep': {
     team: 'Townsfolk',
     character: 'You win when others drink.',
-    task: 'Each Saloon, see if your assigned player wants to finish their drink with you.',
-    legacyTask: 'Get other players to finish their drinks with you. The drinks must be full.',
+    task: 'Get other players to finish their drinks with you. The drinks must be full.',
     drinkingPlans: ['good-time', 'all-out'],
   },
 };
@@ -91,10 +85,9 @@ export function canBeBarkeep(team, drinkingPlan) {
   return team === barkeep.team && barkeep.drinkingPlans.includes(drinkingPlan);
 }
 
-export function formatRoleTask(name, { playerCount, targetName, legacy } = {}) {
+export function formatRoleTask(name, { playerCount, targetName } = {}) {
   const role = roles[name];
   if (!role || (role.targetTeam && !targetName)) return null;
-  if (legacy && role.legacyTask) return role.legacyTask;
   if (role.task.includes('[LIMIT]') && !Number.isInteger(playerCount)) return null;
   return role.task.replace(/\[(?:PERSON|TOWNSPERSON|OUTLAW|LIMIT)\]/g,
     token => token === '[LIMIT]' ? String(Math.floor(playerCount / 3)) : targetName);

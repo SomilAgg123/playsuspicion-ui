@@ -1,5 +1,5 @@
 import { applyTheme, createIntro, formatTime, createScreenRenderer, createNavigation } from './screens.js';
-import { act, tick, createScenario, createCharacterScenario, createRevealScenario, createVoteScenario, acceptsPassword, remainingSeconds } from './scenario.js';
+import { act, tick, createScenario, acceptsPassword, remainingSeconds } from './scenario.js';
 
 applyTheme();
 const app = document.getElementById('app');
@@ -7,11 +7,7 @@ const intro = createIntro();
 const sessionKey = 'suspicion-ui-unlocked';
 let savedEntry;
 try { savedEntry = sessionStorage.getItem(sessionKey); } catch {}
-const params = new URLSearchParams(location.search);
-const revealFixtures = new Map([
-  ['1', ['deaths']], ['spy', ['spy-guesses']], ['saved', ['spy-guesses', 0]], ['mission', ['mission-reports']],
-]);
-const requestedTeam = params.get('team');
+const requestedTeam = new URLSearchParams(location.search).get('team');
 const initialTeam = requestedTeam ?? savedEntry;
 let state = {
   screen: 'S00', sampleTeam: initialTeam === 'townsfolk' ? 'townsfolk' : 'outlaws',
@@ -22,10 +18,6 @@ const renderPlayer = createScreenRenderer(app, dispatch);
 
 function render() {
   const { sampleChecks, taskQueue, finishOrder, ...view } = state;
-  if (view.vote?.kind === 'town' && !view.vote.canVote) {
-    delete view.missions;
-    delete view.canViewRole;
-  }
   renderPlayer(intro.view(navigation.view(view)), remainingSeconds(state, performance.now()));
 }
 
@@ -51,10 +43,7 @@ function dispatch(action) {
       return;
     }
     try { sessionStorage.setItem(sessionKey, action.team); } catch {}
-    const fixture = revealFixtures.get(params.get('reveal'));
-    state = createVoteScenario(action.team, params.get('vote'), performance.now()) ?? createCharacterScenario(params.get('character')) ?? (fixture
-      ? createRevealScenario(action.team, ...fixture)
-      : createScenario(action.team, { legacy: params.get('legacy') === '1' }));
+    state = createScenario(action.team);
   } else {
     if (action.type === 'join' && state.otherPlayers.some(player => player.name.toLowerCase() === action.name.toLowerCase())) return 'NAME_TAKEN';
     const next = act(state, action, performance.now());

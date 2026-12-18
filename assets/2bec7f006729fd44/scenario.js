@@ -1,8 +1,7 @@
-import { collectiveQuestion, revealFrame, revealTiming } from './reveal.js';
 import { missions } from './missions.js';
 import { killPrompts, KILL_WINDOW_MS, defaultTaskTriggerBudget, needsTaskPartner, taskPlacements, publicTaskPlacements } from './party-tasks.js';
-import { canBeBarkeep, roles, formatRoleTask } from './roles.js';
-import { drawEventDrinks, saloonBasePortions, taskDrinkAssignments } from './drinking-plans.js';
+import { canBeBarkeep } from './roles.js';
+import { drawEventDrinks, taskDrinkAssignments } from './drinking-plans.js';
 
 const names = ['Priya', 'Sam', 'Chad', 'Maya', 'Jordan', 'Bea', 'Lee'];
 
@@ -10,7 +9,7 @@ const triggerBudget = defaultTaskTriggerBudget(names.length + 1);
 // The solo walkthrough joins a sample room three qualifying events before Showdown.
 const startingTriggers = triggerBudget - 3;
 
-export function createScenario(team = 'outlaws', { legacy = false } = {}) {
+export function createScenario(team = 'outlaws') {
   return {
     screen: 'S01', canJoin: true, canViewRole: false, player: { name: '', drunkNumber: null },
     information: {
@@ -19,204 +18,13 @@ export function createScenario(team = 'outlaws', { legacy = false } = {}) {
       mission: 'Get Chad to say "monster mash"',
     },
     otherPlayers: names.map((name, index) => ({ id: `sample-${index}`, name })),
-    arrived: false, legacy, triggerCount: startingTriggers,
+    arrived: false, triggerCount: startingTriggers,
   };
-}
-
-export function createRevealScenario(team, step = 'deaths', spyGuess) {
-  const spiesOn = 'Bea';
-  const { question, choices } = collectiveQuestion(step, { spiesOn, spyGuess, hasMission: true });
-  return {
-    ...createScenario(team), screen: 'reveal-input', canViewRole: true, arrived: true,
-    player: { name: 'Alex', drunkNumber: 6, drinkingPlan: 'buzz' }, missions: { spiesOn },
-    progression: { gathering: spyGuess == null ? 1 : 2, step },
-    reveal: { id: 'sample-reveal', question, choices },
-  };
-}
-
-export function createVoteScenario(team, mode, now = 0) {
-  if (!['discussion', 'majority', 'split', 'spectator'].includes(mode)) return;
-  const state = {
-    ...createScenario(team), arrived: true, canViewRole: true, player: { name: 'Alex', drunkNumber: 6, drinkingPlan: 'buzz' },
-    missions: { spiesOn: 'Bea' }, progression: { gathering: 1, step: 'town-vote' },
-  };
-  if (mode === 'discussion') return { ...state, screen: 'discussion', progression: { gathering: 1, step: 'discussion' } };
-  const dead = mode === 'spectator';
-  const roster = sampleRoster(state).filter(p => !dead || p.id !== 'self').map(({ id, name }) => ({ id, name, returned: false }));
-  return { ...state, screen: 'night-vote', dead, voteStartedAt: now, split: mode === 'split',
-    vote: { id: 'sample-town', kind: 'town', selfId: 'self', canVote: !dead, candidates: dead ? [] : state.otherPlayers, roster } };
-}
-
-export function createShowdownScenario(team, mode) {
-  if (!['in', 'out', 'team'].includes(mode)) return;
-  const state = createVoteScenario(mode === 'team' ? 'outlaws' : team, 'discussion');
-  if (state.information.otherOutlaws) state.information.otherOutlaws = ['Priya (Gang Boss)'];
-  if (mode === 'team') state.information.role = 'Mussolini';
-  state.information.missionConfirmed = mode !== 'out';
-  return { ...state, screen: 'showdown-announcement', sampleShowdown: mode,
-    progression: { gathering: 3, step: 'showdown-eligibility' } };
-}
-
-function sampleWinner(state) {
-  const circle = state.sampleCircle.filter(p => p.id !== state.sampleEliminated);
-  const winner = circle.some(p => p.team === 'Outlaws') ? 'Outlaws' : 'Townsfolk';
-  return { ...state, screen: 'showdown-end', progression: { gathering: 3, step: 'winner' }, outcome: { winner, circle } };
-}
-
-function sampleAchievements(state) {
-  const characters = [state.information.role, 'Gang Boss', 'Lord Varys', 'Karen', 'Detective', 'Sheriff', 'Hired Gun', 'Trump'];
-  const achievements = sampleRoster(state).map(({ name }, index) => {
-    const role = characters[index];
-    const objective = formatRoleTask(role, { playerCount: characters.length, targetName: 'Priya' });
-    const achieved = role === 'Karen' ? state.sampleEliminated === 'sample-0' : [0, 2, 4, 7].includes(index);
-    return { name, role, objective, achieved };
-  });
-  return { screen: 'showdown-achievements', progression: { gathering: 3, step: 'achievements' }, achievements };
-}
-
-const samples = new Map([
-  ['boss', 'Gang Boss'], ['gossip', 'Saloon Gossip'], ['socrates', 'Socrates'],
-  ['detective', 'Detective'], ['sheriff', 'Sheriff'], ['barkeep', 'The Barkeep'],
-  ['trump', 'Trump'], ['victim', 'Hired Gun'], ['waiting', 'Hired Gun'],
-]);
-
-export function createCharacterScenario(sample) {
-  const role = samples.get(sample);
-  if (!role) return;
-  const state = createScenario(roles[role].team.toLowerCase());
-  state.information.role = role;
-  return sampleCharacter({
-    ...state, arrived: true, canViewRole: true, player: { name: 'Alex', drunkNumber: 6, drinkingPlan: 'buzz' },
-    missions: { spiesOn: 'Bea' }, progression: { gathering: 1 },
-  }, sample);
-}
-
-function sampleCharacter(state, sample) {
-  const { role } = state.information;
-  const next = { ...state, screen: 'characters', progression: { ...state.progression, step: 'characters' } };
-  if (sample === 'victim') return { ...next, screen: 'sheriff-reveal', dead: true };
-  if (state.dead) return next;
-  if (sample === 'waiting') next.sampleMessages = [
-    { id: 'one', message: 'Watch the card table.' },
-    { id: 'two', order: true, message: 'Keep an eye on Bea.' },
-  ];
-  if (['Gang Boss', 'Saloon Gossip', 'Socrates'].includes(role)) {
-    next.ability = { type: 'send-dispatch', message: 'Watch the card table.' };
-  } else if (role === 'Detective' || role === 'Sheriff') {
-    next.ability = { type: role === 'Detective' ? 'investigate' : 'sheriff-kill', candidates: state.otherPlayers };
-  } else if (role === 'The Barkeep') next.ability = { type: 'report-finish', targetId: 'sample-1', name: 'Sam' };
-  else if (role === 'Trump') next.ability = { type: 'report-defense' };
-  return next;
-}
-
-function sampleCharacterAction(state, action, now) {
-  if (action.gathering !== state.progression.gathering) return state;
-  if (state.screen === 'sheriff-reveal') {
-    return action.type === 'acknowledge-sheriff' ? { ...state, screen: 'characters' } : state;
-  }
-  if (state.dispatchMessage) {
-    if (action.type !== 'dismiss-dispatch' || state.dispatchMessage.id !== action.messageId) return state;
-    const [dispatchMessage, ...sampleMessages] = state.sampleMessages ?? [];
-    return { ...state, dispatchMessage, sampleMessages, nextAt: now + 1800 };
-  }
-  if (state.screen !== 'characters') return state;
-  if (action.type === 'continue-character') {
-    const [dispatchMessage, ...sampleMessages] = state.sampleMessages ?? [];
-    return { ...state, screen: 'character-waiting', canViewRole: false, missions: undefined, ability: undefined,
-      dispatchMessage, sampleMessages, nextAt: now + 1800 };
-  }
-  if (!state.ability || action.type !== state.ability.type) return state;
-  const next = { ...state, ability: undefined, information: { ...state.information } };
-  if (action.type === 'send-dispatch') {
-    if (!action.message?.trim()) return state;
-    next.information.roleProgress = 'Messages sent: 1.';
-    if (state.information.role !== 'Gang Boss') next.dispatchMessage = { id: 'own', message: action.message.trim() };
-  } else if (action.type === 'investigate') {
-    const target = state.otherPlayers.find(other => other.id === action.targetId);
-    if (!target) return state;
-    next.information.roleProgress = target.name + (target.name === 'Priya' ? ' · Outlaws · Gang Boss' : ' · Townsfolk · Karen');
-  } else if (action.type === 'sheriff-kill') {
-    if (!action.confirmed || !state.otherPlayers.some(other => other.id === action.targetId)) return state;
-    next.information.roleProgress = 'You used your one elimination.';
-  } else if (action.type === 'report-finish') next.information.roleProgress = 'Drinks finished: 1.';
-  else next.information.roleProgress = 'You defended a suspect.';
-  return next;
-}
-
-function sampleDrinks(state, now, placements) {
-  const players = sampleRoster(state);
-  const portions = saloonBasePortions(players.length);
-  // Keep the visitor in each sample draw so both private responses can be exercised.
-  const assignments = placements ? taskDrinkAssignments(placements, players, portions)
-    : drawEventDrinks(players, () => 0, portions);
-  const own = assignments.find(item => item.playerId === 'self');
-  const steps = { deaths: 'death-drinks', 'group-task': 'task-drinks', 'spy-guesses': 'spy-drinks',
-    'mission-reports': 'mission-drinks', 'town-vote': 'vote-drinks', 'showdown-ballots': 'showdown-ballots' };
-  const step = steps[state.progression.step];
-  const progression = { ...state.progression, step };
-  return own ? { ...state, progression, screen: 'drink', drink: { id: step, amount: own.amount } }
-    : { ...state, progression, screen: 'drink-waiting', nextAt: now + 1800 };
-}
-
-function afterDrinks(state, now) {
-  const { progression, nextAt, ...rest } = state;
-  if (progression.step === 'showdown-ballots') return sampleWinner(rest);
-  if (progression.step === 'vote-drinks') {
-    const view = { ...rest, screen: 'S07', progression: { ...progression, step: 'free-play' } };
-    if (!view.dead && view.information.role === 'Socrates') view.draft = { gathering: 2, message: '' };
-    return view;
-  }
-  if (progression.step === 'death-drinks') {
-    return { ...rest, screen: 'task-event', progression: { ...progression, step: 'group-task' },
-      task: { key: 'birthday', stage: 'ready' }, taskStartedAt: now, finishOrder: [] };
-  }
-  if (progression.step === 'mission-drinks') {
-    return sampleCharacter({ ...rest, progression });
-  }
-  const step = progression.step === 'task-drinks' ? 'spy-guesses' : 'mission-reports';
-  const { question, choices, result } = collectiveQuestion(step, { dead: state.dead, spiesOn: state.missions.spiesOn, hasMission: true });
-  const view = { ...rest, progression: { ...progression, step } };
-  return choices ? { ...view, screen: 'reveal-input', reveal: { id: step, question, choices } }
-    : { ...view, screen: 'reveal-waiting', reveal: { id: step }, timing: revealTiming(now + 1000), sampleResult: result };
-}
-
-function sampleReveal(state, now) {
-  const { timing, nextAt } = state;
-  if (nextAt !== undefined) {
-    if (now < nextAt) return state;
-    const { reveal, nextAt: finished, ...privateView } = state;
-    if (state.sampleShowdown && !state.sampleEliminated) {
-      return state.sampleContinue ? sampleBallot(privateView, 'elimination', now) : sampleWinner(privateView);
-    }
-    return sampleDrinks(privateView, now);
-  }
-  if (!timing) return state;
-  if (now >= timing.resultAt) {
-    const { timing: elapsed, sampleResult: result, sampleStandings, count, ...rest } = state;
-    if (sampleStandings) return { ...rest, screen: 'vote-results', reveal: { id: state.reveal.id, result }, voteResult: sampleStandings };
-    return { ...rest, screen: 'reveal-result', reveal: { id: state.reveal.id, result } };
-  }
-  const { screen, count } = revealFrame(timing, now);
-  return screen === state.screen && count === state.count ? state : { ...state, screen, count };
 }
 
 export function acceptsPassword(value) { return typeof value === 'string' && value.trim().toLowerCase() === 'outlaws'; }
 
 export function tick(state, now, randomInt = max => Math.floor(Math.random() * max)) {
-  if (state.reveal) return sampleReveal(state, now);
-  if (state.screen === 'character-waiting' && !state.dispatchMessage && now >= state.nextAt) {
-    return { ...state, screen: 'discussion', canViewRole: true, missions: { spiesOn: 'Bea' },
-      progression: { ...state.progression, step: 'discussion' } };
-  }
-  if (state.screen === 'drink-waiting' && now >= state.nextAt) return afterDrinks(state, now);
-  if (state.screen === 'task-waiting' && now >= state.nextAt) {
-    const { task, nextAt, finishOrder, taskStartedAt, samplePlacements, ...rest } = state;
-    return sampleDrinks(rest, now, samplePlacements);
-  }
-  if (state.sampleShowdown && state.screen === 'night-vote' && !state.vote.canVote && now >= state.voteStartedAt + 2000) {
-    return sampleVerdict(state, undefined, now);
-  }
-  if (state.progression && !['group-task', 'town-vote'].includes(state.progression.step)) return state;
   if (now >= state.drinkVerificationAt) state = { ...state, drinkVerificationAt: undefined };
   state = nextSampleDrink(state);
   if (state.killTask && now >= state.killTask.endsAt) state = { ...state, killTask: undefined };
@@ -242,43 +50,33 @@ export function tick(state, now, randomInt = max => Math.floor(Math.random() * m
     return { ...state, screen: 'night-vote', voteDueAt: undefined, voteStartedAt: now,
       vote: { id: 'sample-vote', selfId: 'self', canVote: !state.dead, candidates: state.dead ? [] : state.otherPlayers, endsAt: now + 120_000, roster } };
   }
-  if (state.screen === 'night-vote' && state.vote.kind && state.vote.kind !== 'town') {
+  if (state.screen === 'night-vote' && state.vote.kind) {
     if (!state.vote.canVote && now >= state.voteStartedAt + 2000) return sampleVerdict(state);
     return state;
   }
   if (state.screen === 'night-vote') {
     const vote = state.vote;
-    const town = vote.kind === 'town';
     const roster = vote.roster.map((member, index) => member.id !== 'self' && !member.returned &&
-      now >= state.voteStartedAt + index * (town ? 1000 : 2500) ? { ...member, returned: true } : member);
-    if ((!town && now >= vote.endsAt) || roster.every(member => member.returned)) {
+      now >= state.voteStartedAt + index * 2500 ? { ...member, returned: true } : member);
+    if (now >= vote.endsAt || roster.every(member => member.returned)) {
       const counts = new Map();
-      const firstChoiceCount = state.split ? 4 : 5;
       for (const [index, member] of roster.entries()) {
         if (!member.returned) continue;
-        let targetId;
-        if (member.id === 'self') targetId = state.sampleVoteTarget;
-        else if (town) targetId = index > 0 && index <= firstChoiceCount ? roster[0].id : roster[1].id;
-        else targetId = index < 5 && index !== 0 ? roster[0].id : roster[(index + 1) % roster.length].id;
+        const targetId = member.id === 'self' ? state.sampleVoteTarget :
+          (index < 5 && member.id !== roster[0].id ? roster[0].id : roster[(index + 1) % roster.length].id);
         counts.set(targetId, (counts.get(targetId) ?? 0) + 1);
       }
       const standings = roster.filter(member => counts.has(member.id))
         .map(member => ({ name: member.name, votes: counts.get(member.id) })).sort((a, b) => b.votes - a.votes);
       const eliminated = roster.find(member => counts.get(member.id) > roster.length / 2);
       const votedOut = eliminated?.id === 'self';
-      if (town) {
-        const { vote, voteStartedAt, sampleVoteTarget, split, ...rest } = state;
-        return { ...rest, screen: 'reveal-waiting', dead: state.dead || votedOut, reveal: { id: 'town-results' },
-          timing: revealTiming(now), sampleResult: eliminated ? 'VOTED OUT' : 'NO MAJORITY',
-          sampleStandings: { standings, eliminatedName: eliminated?.name ?? null } };
-      }
       const result = { ...state, screen: 'vote-results', vote: undefined, dead: state.dead || votedOut, votedOut, roleControls: votedOut ? undefined : state.roleControls,
         voteResult: { id: vote.id, standings, eliminatedName: eliminated?.name ?? null } };
       return eliminated ? sampleTrigger(result, now, randomInt) : result;
     }
     if (roster.some((member, index) => member !== vote.roster[index])) return { ...state, vote: { ...vote, roster } };
   }
-  if (state.screen === 'task-event' || state.screen === 'task-waiting') {
+  if (state.screen === 'task-event') {
     if (state.task.stage === 'waiting-drinks' && now >= state.transitionAt) {
       if (state.drinkVerificationAt != null || state.sampleChecks?.some(check => check.id === 'task-observed')) return state;
       return { ...state, screen: 'S07', task: undefined, transitionAt: undefined, voteDueAt: now + 5000 };
@@ -294,31 +92,6 @@ export function tick(state, now, randomInt = max => Math.floor(Math.random() * m
 
 export function act(current, action, now, randomInt = max => Math.floor(Math.random() * max)) {
   const state = tick(current, now, randomInt);
-  if (state.progression?.step === 'characters') return sampleCharacterAction(state, action, now);
-  if (state.draft && action.type === 'save-draft' && action.gathering === state.draft.gathering) {
-    return { ...state, draft: { ...state.draft, message: action.message.trim() } };
-  }
-  if (state.reveal) {
-    const { id, choices } = state.reveal;
-    if (action.revealId !== id) return state;
-    const selected = choices?.find(choice => choice.id === action.answer);
-    if (state.screen === 'reveal-input' && action.type === 'submit-answer' && selected) {
-      const information = selected.result === 'COMPLETE' ? { ...state.information, missionConfirmed: true } : state.information;
-      return { ...state, information, screen: 'reveal-waiting', reveal: { id }, timing: revealTiming(now + 1000),
-        dead: state.dead || selected.result === 'DEAD', sampleResult: selected.result };
-    }
-    if (['reveal-result', 'vote-results'].includes(state.screen) && action.type === 'reveal-next') {
-      return { ...state, screen: 'reveal-waiting', reveal: { id }, voteResult: undefined, nextAt: now + 1800 };
-    }
-    return state;
-  }
-  if (state.progression && state.screen === 'drink' && state.drink.id === action.drinkId
-      && ['acknowledge-drink', 'pass-drink'].includes(action.type)) {
-    return { ...state, screen: 'drink-waiting', drink: undefined, nextAt: now + 1800 };
-  }
-  if (state.screen === 'task-results' && action.type === 'acknowledge-task' && action.key === state.task.key) {
-    return { ...state, screen: 'task-waiting', nextAt: now + 1800 };
-  }
   if (action.type === 'showdown-continue' && state.screen === 'showdown-announcement' && action.step === 'announcement') {
     return { ...state, screen: 'showdown-instructions' };
   }
@@ -326,28 +99,18 @@ export function act(current, action, now, randomInt = max => Math.floor(Math.ran
     const reasons = [];
     if (state.dead) reasons.push(state.votedOut ? 'voted-out' : 'killed');
     if (!state.information.missionConfirmed) reasons.push('mission');
-    if (state.sampleShowdown === 'out') reasons.push('spy');
     const bots = state.otherPlayers.slice(0, reasons.length ? 3 : 2);
     const circle = bots.map((p, index) => ({ ...p, team: index === 0 ? 'Outlaws' : 'Townsfolk' }));
     if (!reasons.length) circle.unshift({ id: 'self', name: state.player.name, team: state.information.team });
-    if (state.sampleShowdown === 'team') circle.splice(1, 1);
     const guess = state.discussion?.spyGuess;
-    const correct = state.sampleShowdown ? state.sampleShowdown !== 'out' : guess === 0;
     return { ...state, screen: 'showdown-eligibility', reasons, sampleCircle: circle,
-      spyResult: state.sampleShowdown || guess != null ? { target: state.missions.spiesOn, correct } : null };
+      spyResult: guess == null ? null : { target: state.missions.spiesOn, correct: guess === 0 } };
   }
   if (action.type === 'showdown-continue' && state.screen === 'showdown-eligibility' && action.step === 'eligibility') {
-    if (state.sampleShowdown === 'team') return { ...state, screen: 'showdown-team', canChoose: true };
     return sampleBallot(state, 'circle', now);
   }
-  if (state.sampleShowdown && state.screen === 'showdown-team' && action.type === 'choose-final-team') {
-    return sampleWinner({ ...state, sampleCircle: state.sampleCircle.map(p => p.id === 'self' ? { ...p, team: action.team } : p) });
-  }
-  if (state.sampleShowdown && state.screen === 'showdown-end' && action.type === 'showdown-continue' && action.step === 'winner') {
-    return sampleAchievements(state);
-  }
-  if (state.vote?.kind && state.vote.kind !== 'town' && action.type === 'cast-vote' && action.voteId === state.vote.id && state.vote.canVote
-      && state.vote.candidates.some(p => p.id === action.targetId)) return sampleVerdict(state, action.targetId, now);
+  if (state.vote?.kind && action.type === 'cast-vote' && action.voteId === state.vote.id && state.vote.canVote
+      && state.vote.candidates.some(p => p.id === action.targetId)) return sampleVerdict(state, action.targetId);
   if (state.voteResult?.kind && action.type === 'acknowledge-vote-result' && action.voteId === state.voteResult.id) {
     if (state.voteResult.kind === 'circle' && state.sampleContinue) return sampleBallot(state, 'eliminate', now);
     const circle = state.sampleCircle.filter(p => p.id !== state.sampleEliminated);
@@ -361,7 +124,7 @@ export function act(current, action, now, randomInt = max => Math.floor(Math.ran
     const vote = state.vote;
     if (!vote.canVote || state.sampleVoteTarget || !vote.candidates.some(member => member.id === action.targetId)) return state;
     const roster = vote.roster.map(member => member.id === vote.selfId ? { ...member, returned: true } : member);
-    return tick({ ...state, sampleVoteTarget: action.targetId, vote: { ...vote, roster, ...(vote.kind === 'town' && { canVote: false }) } }, now, randomInt);
+    return tick({ ...state, sampleVoteTarget: action.targetId, vote: { ...vote, roster } }, now, randomInt);
   }
   if (action.type === 'finish-kill' && state.killTask && action.taskId === state.killTask.id) {
     return { ...state, killTask: undefined };
@@ -383,12 +146,6 @@ export function act(current, action, now, randomInt = max => Math.floor(Math.ran
     return { ...state, screen: 'S06', missions: { spiesOn: 'Bea' } };
   }
   if (action.type === 'finish-missions' && state.screen === 'S06') {
-    if (!state.legacy) {
-      const view = { ...state, screen: 'S07', progression: { gathering: 0, step: 'free-play' } };
-      if (state.information.role === 'Socrates') view.draft = { gathering: 1, message: '' };
-      if (state.information.team === 'Outlaws') view.killOrders = [{ target: 'Chad', promptKey: 'high-five' }];
-      return view;
-    }
     const sampleReport = { kind: 'mission', id: 'sample-mission', playerName: 'Jordan', mission: 'Give Sam a hug' };
     const roleControls = state.information.role === 'The Barkeep'
       ? { type: 'report-toast', sequence: 0, candidates: state.otherPlayers } : undefined;
@@ -448,19 +205,10 @@ function sampleBallot(state, kind, now) {
     { id: 'town', name: 'Everyone is Townsfolk' }, { id: 'outlaw', name: 'There’s an Outlaw' },
   ] : roster.filter(p => p.id !== 'self');
   return { ...state, screen: 'night-vote', voteStartedAt: now, voteResult: undefined,
-    ...(state.sampleShowdown && { progression: { gathering: 3, step: 'showdown-ballots' } }),
     vote: { id: 'sample-' + kind, kind, roster, selfId: 'self', canVote: roster.some(p => p.id === 'self'), candidates } };
 }
 
-function sampleVerdict(state, target, now) {
-  const result = sampleVoteResult(state, target);
-  if (!state.sampleShowdown) return result;
-  const { voteResult, ...rest } = result;
-  return { ...rest, screen: 'reveal-waiting', reveal: { id: voteResult.id }, timing: revealTiming(now),
-    sampleResult: voteResult.choices ? 'The circle has spoken' : 'VOTED OUT', sampleStandings: voteResult };
-}
-
-function sampleVoteResult(state, target) {
+function sampleVerdict(state, target) {
   const { id, kind, roster } = state.vote;
   if (kind === 'circle') {
     const choices = roster.map((p, index) => ({
@@ -486,9 +234,7 @@ function sampleRoster(state) {
 function sampleFinish(state, ids) {
   const finishOrder = [...state.finishOrder, ...ids];
   const next = { ...state, finishOrder, task: { ...state.task, stage: finishOrder.includes('self') ? 'waiting' : 'ready' } };
-  if (finishOrder.length < state.otherPlayers.length + 1) {
-    return state.progression && next.task.stage === 'waiting' ? { ...next, screen: 'task-waiting' } : next;
-  }
+  if (finishOrder.length < state.otherPlayers.length + 1) return next;
   if (needsTaskPartner(state.task.key, finishOrder.length)) {
     if (finishOrder.at(-1) === 'self') return { ...next, task: { ...next.task, stage: 'partner', players: state.otherPlayers } };
     return sampleResults(next, finishOrder[0]);
@@ -499,10 +245,6 @@ function sampleFinish(state, ids) {
 function sampleResults(state, partnerId) {
   const players = sampleRoster(state);
   const placements = taskPlacements(state.finishOrder, partnerId);
-  if (state.progression) {
-    return { ...state, screen: 'task-results', samplePlacements: placements,
-      task: { key: state.task.key, stage: 'result', placements: publicTaskPlacements(placements, players) } };
-  }
   const taskQueue = [];
   for (const { playerId, amount } of taskDrinkAssignments(placements, players)) {
     const recipient = players.find(player => player.id === playerId);

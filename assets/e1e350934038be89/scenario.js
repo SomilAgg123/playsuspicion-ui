@@ -1,3 +1,4 @@
+import { collectiveQuestion, revealFrame, revealTiming } from './reveal.js';
 import { missions } from './missions.js';
 import { killPrompts, KILL_WINDOW_MS, defaultTaskTriggerBudget, needsTaskPartner, taskPlacements, publicTaskPlacements } from './party-tasks.js';
 import { canBeBarkeep } from './roles.js';
@@ -9,7 +10,7 @@ const triggerBudget = defaultTaskTriggerBudget(names.length + 1);
 // The solo walkthrough joins a sample room three qualifying events before Showdown.
 const startingTriggers = triggerBudget - 3;
 
-export function createScenario(team = 'outlaws') {
+export function createScenario(team = 'outlaws', { legacy = false } = {}) {
   return {
     screen: 'S01', canJoin: true, canViewRole: false, player: { name: '', drunkNumber: null },
     information: {
@@ -18,13 +19,42 @@ export function createScenario(team = 'outlaws') {
       mission: 'Get Chad to say "monster mash"',
     },
     otherPlayers: names.map((name, index) => ({ id: `sample-${index}`, name })),
-    arrived: false, triggerCount: startingTriggers,
+    arrived: false, legacy, triggerCount: startingTriggers,
   };
+}
+
+export function createRevealScenario(team, step = 'deaths', spyGuess) {
+  const spiesOn = 'Bea';
+  const { question, choices } = collectiveQuestion(step, { spiesOn, spyGuess, hasMission: true });
+  return {
+    ...createScenario(team), screen: 'reveal-input', canViewRole: true, arrived: true,
+    player: { name: 'Alex', drunkNumber: 6, drinkingPlan: 'buzz' }, missions: { spiesOn },
+    progression: { gathering: spyGuess == null ? 1 : 2, step },
+    reveal: { id: 'sample-reveal', question, choices },
+  };
+}
+
+function sampleReveal(state, now) {
+  const { timing, nextAt } = state;
+  if (nextAt !== undefined) {
+    if (now < nextAt) return state;
+    const { reveal, nextAt: finished, ...privateView } = state;
+    return { ...privateView, screen: 'S07', progression: { gathering: state.progression.gathering, step: 'free-play' } };
+  }
+  if (!timing) return state;
+  if (now >= timing.resultAt) {
+    const { timing: elapsed, sampleResult: result, count, ...rest } = state;
+    return { ...rest, screen: 'reveal-result', reveal: { id: state.reveal.id, result } };
+  }
+  const { screen, count } = revealFrame(timing, now);
+  return screen === state.screen && count === state.count ? state : { ...state, screen, count };
 }
 
 export function acceptsPassword(value) { return typeof value === 'string' && value.trim().toLowerCase() === 'outlaws'; }
 
 export function tick(state, now, randomInt = max => Math.floor(Math.random() * max)) {
+  if (state.reveal) return sampleReveal(state, now);
+  if (state.progression?.step === 'free-play') return state;
   if (now >= state.drinkVerificationAt) state = { ...state, drinkVerificationAt: undefined };
   state = nextSampleDrink(state);
   if (state.killTask && now >= state.killTask.endsAt) state = { ...state, killTask: undefined };
@@ -92,6 +122,20 @@ export function tick(state, now, randomInt = max => Math.floor(Math.random() * m
 
 export function act(current, action, now, randomInt = max => Math.floor(Math.random() * max)) {
   const state = tick(current, now, randomInt);
+  if (state.reveal) {
+    const { id, choices } = state.reveal;
+    if (action.revealId !== id) return state;
+    const selected = choices?.find(choice => choice.id === action.answer);
+    if (state.screen === 'reveal-input' && action.type === 'submit-answer' && selected) {
+      const information = selected.result === 'COMPLETE' ? { ...state.information, missionConfirmed: true } : state.information;
+      return { ...state, information, screen: 'reveal-waiting', reveal: { id }, timing: revealTiming(now + 1000),
+        sampleResult: selected.result };
+    }
+    if (state.screen === 'reveal-result' && action.type === 'reveal-next') {
+      return { ...state, screen: 'reveal-waiting', reveal: { id }, nextAt: now + 1800 };
+    }
+    return state;
+  }
   if (action.type === 'showdown-continue' && state.screen === 'showdown-announcement' && action.step === 'announcement') {
     return { ...state, screen: 'showdown-instructions' };
   }
@@ -146,6 +190,11 @@ export function act(current, action, now, randomInt = max => Math.floor(Math.ran
     return { ...state, screen: 'S06', missions: { spiesOn: 'Bea' } };
   }
   if (action.type === 'finish-missions' && state.screen === 'S06') {
+    if (!state.legacy) {
+      const view = { ...state, screen: 'S07', progression: { gathering: 0, step: 'free-play' } };
+      if (state.information.team === 'Outlaws') view.killOrders = [{ target: 'Chad', promptKey: 'high-five' }];
+      return view;
+    }
     const sampleReport = { kind: 'mission', id: 'sample-mission', playerName: 'Jordan', mission: 'Give Sam a hug' };
     const roleControls = state.information.role === 'The Barkeep'
       ? { type: 'report-toast', sequence: 0, candidates: state.otherPlayers } : undefined;

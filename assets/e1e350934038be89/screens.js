@@ -107,6 +107,84 @@ function missionCard(info) {
   return card;
 }
 
+function freePlayScreen(content, { information, missions, killOrders = [] }) {
+  content.classList.add('free-play');
+  content.append(element('h2', 'screen-statement', 'Keep this page secret'));
+  const list = element('dl', 'game-panel private-assignments');
+  for (const [label, value] of [
+    ['Role', information.role],
+    ['Secret Mission', information.mission],
+    ['You spy on', missions.spiesOn],
+  ]) {
+    if (!value) continue;
+    const row = element('div');
+    row.append(element('dt', '', label), element('dd', 'section-title', value));
+    list.append(row);
+  }
+  content.append(list);
+  for (const { promptKey, target } of killOrders) {
+    const order = element('section', 'game-panel kill-order');
+    order.append(element('h3', 'section-title', 'Kill order'),
+      element('p', '', killPrompts[promptKey](target)),
+      element('p', '', 'Once they do, take them aside and tell them they’ve been killed.'));
+    content.append(order);
+  }
+}
+
+function publicReveal(screen) {
+  return screen.startsWith('reveal-') && screen !== 'reveal-input';
+}
+
+function revealScreen(content, { screen, count, reveal, progression }, dispatch) {
+  content.classList.add('saloon-reveal');
+  const action = { revealId: reveal.id };
+  if (screen === 'reveal-input') {
+    const question = element('h2', 'screen-statement', reveal.question);
+    const choices = element('div', 'reveal-choices');
+    const spy = progression?.step === 'spy-guesses';
+    if (spy) content.classList.add('spy-guesses');
+    for (const { id, label } of reveal.choices) {
+      const submit = () => dispatch({ ...action, type: 'submit-answer', answer: id });
+      if (spy && id === 'keep') {
+        const keep = button('Keep my guess', submit);
+        keep.append(element('span', '', label));
+        choices.append(keep);
+      } else {
+        const variant = id === 'none' ? 'ghost' : spy ? 'secondary' : 'primary';
+        choices.append(button(label, submit, { variant }));
+      }
+    }
+    content.append(question, choices);
+    return;
+  }
+  if (screen === 'reveal-waiting') {
+    const waiting = element('h2', 'screen-statement', 'Waiting for everyone to finish.');
+    const dial = element('div', 'reveal-dial');
+    dial.setAttribute('aria-hidden', 'true');
+    content.append(dial, waiting);
+    return;
+  }
+  if (screen === 'reveal-countdown') {
+    const dial = element('div', 'reveal-dial');
+    dial.append(element('h2', 'reveal-number', String(count)));
+    content.append(dial);
+    return;
+  }
+  const result = screen === 'reveal-result';
+  const text = result ? reveal.result : 'REVEAL';
+  const stamp = element('div', 'reveal-stamp');
+  const word = element('h2', 'reveal-word', text);
+  const longest = Math.max(...text.split(/\s+/).map(part => part.length));
+  if (longest < text.length) word.dataset.pair = '';
+  word.dataset.size = longest <= 5 ? 'short' : longest <= 7 ? 'medium' : longest <= 8 ? 'long' : 'full';
+  const ornament = element('div', 'reveal-rule');
+  ornament.setAttribute('aria-hidden', 'true');
+  ornament.append(element('span', 'reveal-star'));
+  stamp.append(ornament, word, ornament.cloneNode(true));
+  content.append(stamp);
+  if (result) content.append(button('Next', () => dispatch({ ...action, type: 'reveal-next' })));
+}
+
 function ballotScreen(content, vote, dispatch) {
   content.classList.add('discussion-content', 'vote-content');
   const circle = vote.kind === 'circle';
@@ -545,20 +623,38 @@ export function createScreenRenderer(app, dispatch) {
   let displayedCheck;
   let previousCount = 0;
   let highlightTimer;
-  const checksButton = button('', () => dispatch({ type: 'observer-checks' }), { variant: 'secondary' });
-  const bell = element('span', 'observation-bell');
-  bell.setAttribute('aria-hidden', 'true');
-  const badge = element('span', 'observation-count');
-  checksButton.append(bell, 'Observations', badge);
-  checksButton.classList.add('observation-bar');
-  checksButton.dataset.observerChecks = '';
+  let checksButton, badge, status;
 
   return (state, seconds, force = false) => {
+    if (publicReveal(state.screen)) {
+      // Only the outward-facing fields can reach the shell, including when
+      // a private page or a dialog outside #app was already open.
+      const { screen, count, reveal: { id, result } } = state;
+      state = { screen, count, reveal: { id, result } };
+      returnScreen = null;
+      displayedCheck = null;
+      document.querySelectorAll('body > .game-dialog, .paper-reveal').forEach(node => node.remove());
+      if (status) status.textContent = '';
+      previousCount = 0;
+    }
     const { observerChecks, openObserverCheck, killTask, dispatchMessage, ...page } = state;
     const count = observerChecks?.count ?? 0;
-    const showBar = showsObservations(state);
-    const status = document.getElementById('observation-status');
-    status.hidden = !showBar;
+    const showBar = state.legacy && showsObservations(state);
+    if (showBar && !status) {
+      status = element('div', 'visually-hidden');
+      status.id = 'observation-status';
+      status.setAttribute('role', 'status');
+      status.setAttribute('aria-atomic', 'true');
+      app.after(status);
+      checksButton = button('', () => dispatch({ type: 'observer-checks' }), { variant: 'secondary' });
+      const bell = element('span', 'observation-bell');
+      bell.setAttribute('aria-hidden', 'true');
+      badge = element('span', 'observation-count');
+      checksButton.append(bell, 'Observations', badge);
+      checksButton.classList.add('observation-bar');
+      checksButton.dataset.observerChecks = '';
+    }
+    if (status) status.hidden = !showBar;
     if (showBar && count !== previousCount) {
       badge.textContent = String(count);
       const summary = count === 1 ? '1 pending observation' : `${count} pending observations`;
@@ -609,7 +705,7 @@ export function createScreenRenderer(app, dispatch) {
       const header = shell.querySelector('.game-header');
       if (checksButton.parentNode !== header) header.append(checksButton);
     } else {
-      checksButton.remove();
+      checksButton?.remove();
     }
     if (displayedCheck && shell.dataset.screen === returnScreen?.dataset.screen && !shell.querySelector('dialog[open]')) {
       (showBar && count ? checksButton : shell.querySelector('.brand'))?.focus();
@@ -769,8 +865,8 @@ function renderScreen(app, state, dispatch) {
     goals.append(element('p', '', 'You have two goals tonight:'), list);
     brief.append(heading,
       element('p', '', 'Everyone has a part to play. In the next screen, you’ll discover yours.'),
-      goals,
-      element('p', '', 'If you are voted out, there is a way to return for the final roundtable...stay tuned...'));
+      goals);
+    if (state.legacy) brief.append(element('p', '', 'If you are voted out, there is a way to return for the final roundtable...stay tuned...'));
     const reveal = button(state.waitingForHost ? 'Waiting for the host to start' : 'Reveal my role', () => revealPaper(app, () => dispatch({ type: 'reveal-role' }), 'S02'));
     reveal.disabled = Boolean(state.waitingForHost);
     reveal.classList.add('screen-action');
@@ -805,12 +901,18 @@ function renderScreen(app, state, dispatch) {
 
   if (state.screen === 'mission-briefing') {
     const brief = element('div', 'game-brief mission-briefing');
-    const heading = element('h2', 'screen-statement', 'In the saloon, you have missions:');
+    const heading = element('h2', 'screen-statement', state.legacy ? 'In the saloon, you have missions:' : 'Your missions');
     heading.tabIndex = -1;
     const roles = element('ul', 'briefing-goals');
-    roles.append(
-      element('li', '', 'Observer - you will be pinged throughout the night to observe secret missions, drinks, and other nefarious activities'),
-      element('li', '', "Spy - you are spying on your target to figure out what their secret mission is. if you guess it, they don't make it to the roundtable."));
+    if (state.legacy) {
+      roles.append(
+        element('li', '', 'Observer - you will be pinged throughout the night to observe secret missions, drinks, and other nefarious activities'),
+        element('li', '', "Spy - you are spying on your target to figure out what their secret mission is. if you guess it, they don't make it to the roundtable."));
+    } else {
+      roles.append(
+        element('li', '', 'Carry out your secret mission in person. At each gathering, report whether you’ve finished it.'),
+        element('li', '', 'Spy on your target. If your final guess matches their secret mission, they’re out of the final circle.'));
+    }
     brief.append(heading, roles);
     const reveal = button('Reveal my missions', () => revealPaper(app, () => dispatch({ type: 'reveal-missions' }), 'S06'));
     reveal.disabled = !state.canRevealMissions;
@@ -821,19 +923,25 @@ function renderScreen(app, state, dispatch) {
 
   if (state.screen === 'S06') {
     content.classList.add('missions-content');
-    content.append(missionCard(state.information),
-      assignmentCard('You spy on', state.missions.spiesOn, 'Log your guess during discussion. You can change it until the final roundtable, when a correct guess eliminates this person.'));
+    content.append(missionCard(state.information));
+    const instructions = state.legacy
+      ? 'Log your guess during discussion. You can change it until the final roundtable, when a correct guess eliminates this person.'
+      : 'While you’re alive, you can keep or change your guess at each gathering. Only your final guess counts at the Showdown.';
+    if (state.missions.spiesOn) content.append(assignmentCard('You spy on', state.missions.spiesOn, instructions));
   }
 
+  if (state.screen.startsWith('reveal-')) revealScreen(content, state, dispatch);
   if (state.screen === 'vote-results') voteResultsScreen(content, state.voteResult, dispatch);
   if (state.screen === 'night-vote') ballotScreen(content, state.vote, dispatch);
   const holdingAfterTask = state.screen === 'task-event' && state.task.stage === 'waiting-drinks';
   if (state.screen === 'task-event' && !holdingAfterTask) taskScreen(content, state, dispatch);
-  if (state.screen === 'S07' || holdingAfterTask) {
+  if (state.screen === 'S07' && !state.discussion) freePlayScreen(content, state);
+  const discussing = state.screen === 'S07' && state.discussion;
+  if (discussing || holdingAfterTask) {
     content.classList.add('discussion-content', 'discussion-overview');
     content.append(element('h2', 'screen-statement', 'Discuss your suspicions'));
   }
-  if (state.screen === 'S07') {
+  if (discussing) {
     if (state.dead) content.append(element('p', '', state.votedOut ? 'You were voted out.' : "You've been killed."));
     for (const [page, labelFor] of Object.entries(discussionPages)) {
       if (!canOpenDiscussionPage(state, page)) continue;
@@ -933,6 +1041,12 @@ function renderScreen(app, state, dispatch) {
   }
   const previousDrink = app.firstElementChild?.dataset.drinkId;
   app.replaceChildren(shell);
+  if (state.screen.startsWith('reveal-')) {
+    const heading = content.querySelector('h2');
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
   if (state.screen === 'drink' && previousDrink !== shell.dataset.drinkId) {
     content.querySelector('.drink-card').classList.add('drink-arrival');
     content.querySelector('h2').focus();
@@ -964,8 +1078,14 @@ export function createNavigation() {
   let lastDrinkId;
   let lastVoteId;
   let lastShowdownScreen = null;
+  let lastRevealId;
   return {
     view(state) {
+      if (state.reveal?.id !== lastRevealId || publicReveal(state.screen)) {
+        page = null;
+        checkId = null;
+        lastRevealId = state.reveal?.id;
+      }
       const step = state.task && [state.task.key, state.task.stage].join('/');
       const voteId = state.vote?.id ?? (state.voteResult && state.voteResult.id + '/results');
       const showdownScreen = state.screen.startsWith('showdown-') ? state.screen : null;
@@ -997,6 +1117,7 @@ export function createNavigation() {
       return view;
     },
     navigate(action, state) {
+      if (publicReveal(state.screen)) return;
       if (action === 'observer-checks' && state.observerChecks) {
         checkId = state.observerChecks.next.id;
         return '.screen-statement';

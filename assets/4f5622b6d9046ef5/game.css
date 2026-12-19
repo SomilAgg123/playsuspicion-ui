@@ -414,6 +414,8 @@ body { background: var(--background-room); color: var(--color-text); font-weight
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  max-width: 100cqi;
+  white-space: nowrap;
   font-size: var(--poster-middle-size);
   letter-spacing: var(--tracking-numeric);
   color: var(--color-label);

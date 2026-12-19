@@ -63,13 +63,11 @@
   --poster-inset: clamp(1rem, 5vw, 2rem);
   --poster-section-gap: clamp(1.5rem, 5vh, 3rem);
   --poster-fleck: radial-gradient(ellipse at 43% 61%, transparent 0.5px, black 1.25px) 0 0 / 19px 13px;
-  --poster-lead-size: min(15cqi, 10dvh, 4.875rem);
-  --poster-saloon-size: min(20cqi, 14dvh, 6.75rem);
-  --poster-art-width: min(100cqi, 27rem, 49dvh);
-  --poster-art-brightness: 1.14;
+  --poster-welcome-size: min(10cqi, 3.5rem);
   --poster-name-size: min(15.6cqi, 5.75rem);
-  --poster-middle-size: var(--font-size-game);
+  --poster-to-size: var(--font-size-game);
   --poster-leading: 1;
+  --poster-tracking: -0.045em;
   --poster-rule-width: 2.5rem;
   --screen-sketch-size: clamp(5rem, 26vw, 8rem);
   --saloon-table: url('assets/saloon-table.webp');
@@ -89,16 +87,16 @@
   --ease-poster-fall: cubic-bezier(0.42, 0, 0.85, 0.55);
   --poster-beat: 800ms;
   --poster-final-start: calc(var(--poster-opening) + 2 * var(--poster-beat));
-  --poster-art-start: calc(var(--poster-final-start) + var(--poster-beat));
+  --poster-cowboy-start: calc(var(--poster-final-start) + var(--poster-beat));
   --poster-hold: 1200ms;
   --poster-fold-duration: 680ms;
   --poster-folds: url('assets/paper-folds.webp');
   --poster-fold-inset: -80% -14%;
   --poster-fold-peak: 0.9;
   --poster-fold-rest: 0.52;
-  --poster-middle-fold-rest: 0.34;
-  --poster-middle-fold-inset: -95% -10%;
-  --poster-middle-fold-peak: 0.62;
+  --poster-to-fold-rest: 0.34;
+  --poster-to-fold-inset: -95% -10%;
+  --poster-to-fold-peak: 0.62;
   --poster-impact: 420ms;
   --poster-start-scale: 1.55;
   --poster-name-scale: 1.85;
@@ -251,9 +249,11 @@ body { background: var(--background-room); color: var(--color-text); font-weight
   display: grid;
   justify-items: center;
   gap: var(--space-3);
-  font: var(--font-weight-display) var(--poster-lead-size)/var(--poster-leading) var(--font-display);
+  font: var(--font-weight-display) var(--poster-welcome-size)/var(--poster-leading) var(--font-display);
+  letter-spacing: var(--poster-tracking);
   text-transform: uppercase;
 }
+.poster-title::before,
 .discussion-overview::before,
 .free-play::before {
   content: "";
@@ -352,16 +352,11 @@ body { background: var(--background-room); color: var(--color-text); font-weight
   mask: var(--whiskey-glass) left center / 112% auto no-repeat;
 }
 .poster-title::before {
-  content: "";
-  width: var(--poster-art-width);
-  aspect-ratio: 1000 / 683;
-  background: url('assets/saloon-duel.webp') center / contain no-repeat;
-  mix-blend-mode: multiply;
-  filter: brightness(var(--poster-art-brightness));
+  width: var(--large-screen-sketch-size);
   margin-bottom: var(--space-3);
-  animation: welcome-fall var(--poster-welcome-fall) var(--ease-standard) var(--poster-art-start) backwards;
+  animation: welcome-fall var(--poster-welcome-fall) var(--ease-standard) var(--poster-cowboy-start) backwards;
 }
-.poster-line {
+.poster-word {
   position: relative;
   isolation: isolate;
   --stamp-delay: var(--poster-opening);
@@ -371,7 +366,7 @@ body { background: var(--background-room); color: var(--color-text); font-weight
   display: block;
   animation: poster-stamp var(--stamp-duration) var(--ease-standard) var(--stamp-delay) backwards;
 }
-.poster-line::before {
+.poster-word::before {
   content: '';
   position: absolute;
   inset: var(--poster-fold-inset);
@@ -388,10 +383,10 @@ body { background: var(--background-room); color: var(--color-text); font-weight
   55% { transform: scale(1); }
   to { opacity: var(--poster-fold-rest); transform: scale(1); }
 }
-.poster-line:first-child {
+.poster-welcome {
   --stamp-duration: var(--poster-welcome-fall);
 }
-.poster-line:first-child .poster-ink {
+.poster-welcome .poster-ink {
   animation-name: welcome-fall;
 }
 @keyframes welcome-fall {
@@ -403,37 +398,34 @@ body { background: var(--background-room); color: var(--color-text); font-weight
   65% { opacity: 1; transform: scale(var(--poster-recoil)); }
   to { transform: scale(1); }
 }
-.poster-line:nth-child(2) {
+.poster-to {
   --stamp-delay: calc(var(--poster-opening) + var(--poster-beat));
-  --poster-fold-inset: var(--poster-middle-fold-inset);
-  --poster-fold-peak: var(--poster-middle-fold-peak);
-  --poster-fold-rest: var(--poster-middle-fold-rest);
+  --poster-fold-inset: var(--poster-to-fold-inset);
+  --poster-fold-peak: var(--poster-to-fold-peak);
+  --poster-fold-rest: var(--poster-to-fold-rest);
 }
-.poster-line:nth-child(2)::before { scale: -1 1; }
-.poster-line:nth-child(2) .poster-ink {
+.poster-to::before { scale: -1 1; }
+.poster-to .poster-ink {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  max-width: 100cqi;
-  white-space: nowrap;
-  font-size: var(--poster-middle-size);
+  font-size: var(--poster-to-size);
   letter-spacing: var(--tracking-numeric);
   color: var(--color-label);
 }
-.poster-line:nth-child(2) .poster-ink::before, .poster-line:nth-child(2) .poster-ink::after {
+.poster-to .poster-ink::before, .poster-to .poster-ink::after {
   content: '';
   width: var(--poster-rule-width);
   border-top: var(--stroke-thin) solid currentColor;
 }
-.poster-line:last-child {
+.poster-suspicion {
   --poster-start-scale: var(--poster-name-scale);
-  font: var(--wordmark-weight) var(--poster-saloon-size)/var(--poster-leading) var(--font-wordmark);
-  letter-spacing: var(--wordmark-tracking);
+  font-size: var(--poster-name-size);
   --stamp-delay: var(--poster-final-start);
 }
 .poster-play {
   max-width: var(--poster-button-width);
-  animation: reveal-play var(--motion-screen) var(--ease-standard) calc(var(--poster-art-start) + var(--poster-welcome-fall) + var(--poster-hold)) backwards;
+  animation: reveal-play var(--motion-screen) var(--ease-standard) calc(var(--poster-cowboy-start) + var(--poster-welcome-fall) + var(--poster-hold)) backwards;
 }
 @keyframes poster-stamp {
   from { opacity: 0; transform: scale(var(--poster-start-scale)); }
@@ -690,6 +682,20 @@ body { background: var(--background-room); color: var(--color-text); font-weight
   border-bottom-width: var(--space-2);
 }
 .intro-poster + .screen-action { margin-top: var(--space-0); }
+.game-shell[data-screen="guest-invite"] {
+  justify-content: center;
+  max-width: var(--dialog-width);
+  text-align: center;
+  text-wrap: balance;
+}
+[data-screen="guest-invite"] p::before {
+  content: "";
+  display: block;
+  width: min(100%, var(--large-screen-sketch-size), 28dvh);
+  aspect-ratio: 1;
+  margin: 0 auto var(--poster-section-gap);
+  background: var(--cowboy-portrait) center / contain no-repeat;
+}
 .game-brief {
   flex: 1;
   align-self: center;
@@ -967,10 +973,6 @@ body { background: var(--background-room); color: var(--color-text); font-weight
   .game-header:has([data-navigation]) { gap: var(--space-1); }
   .game-shell { padding-inline: max(var(--space-4), env(safe-area-inset-left)) max(var(--space-4), env(safe-area-inset-right)); }
   .game-panel { padding: var(--space-4); }
-}
-@media (max-height: 42rem) and (orientation: landscape) {
-  .screen-content.welcome-poster { gap: var(--space-5); }
-  .poster-title { gap: var(--space-1); }
 }
 @media (max-height: 42rem) {
   .vote-content.saloon-reveal { gap: var(--space-2); }

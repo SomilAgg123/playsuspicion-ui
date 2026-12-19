@@ -456,6 +456,7 @@ body { background: var(--background-room); color: var(--color-text); font-weight
   min-width: 0;
 }
 .form-fields { display: flex; flex-direction: column; gap: var(--space-6); }
+.form-fields:has([name="secretMission"]) { gap: var(--space-3); }
 .game-field { display: flex; flex-direction: column; gap: var(--space-2); color: var(--color-label); font-size: var(--font-size-label); font-weight: var(--font-weight-strong); }
 .game-field :is(input, select, textarea) {
   width: 100%;
@@ -471,9 +472,9 @@ body { background: var(--background-room); color: var(--color-text); font-weight
   line-height: var(--line-height-body);
   transition: border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard);
 }
-.game-field input:focus-visible { border-color: var(--color-focus); }
-.game-field input[aria-invalid="true"] { border-color: var(--color-danger); border-style: dashed; }
-.game-field input:disabled { background: var(--color-disabled-surface); color: var(--color-disabled-text); cursor: not-allowed; }
+.game-field :is(input, textarea):focus-visible { border-color: var(--color-focus); }
+.game-field :is(input, textarea)[aria-invalid="true"] { border-color: var(--color-danger); border-style: dashed; }
+.game-field :is(input, textarea):disabled { background: var(--color-disabled-surface); color: var(--color-disabled-text); cursor: not-allowed; }
 
 .game-button {
   --button-background: var(--color-action);
@@ -528,7 +529,7 @@ body { background: var(--background-room); color: var(--color-text); font-weight
 }
 @media (hover: hover) {
   .game-button:hover:not(:disabled) { background-color: var(--button-hover); }
-  .game-field input:hover:not(:disabled) { border-color: var(--color-accent); }
+  .game-field :is(input, textarea):hover:not(:disabled) { border-color: var(--color-accent); }
   .team-choice:hover:not(:has(input:disabled)) { background: var(--color-surface-raised); border-color: var(--color-accent); }
 }
 .game-button:active:not(:disabled) { background-color: var(--button-pressed); transform: translateY(var(--motion-press)); box-shadow: var(--shadow-none); }

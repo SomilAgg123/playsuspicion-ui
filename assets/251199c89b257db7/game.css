@@ -772,6 +772,20 @@ body { background: var(--background-room); color: var(--color-text); font-weight
 }
 .briefing-goals li + li { margin-top: var(--space-2); }
 .arrival-content, .discussion-content { justify-content: center; }
+.rejoin-content {
+  justify-content: center;
+  align-self: center;
+  width: min(100%, var(--dialog-width));
+  overflow-wrap: anywhere;
+}
+.rejoin-content p { text-align: center; }
+.rejoin-content [role="status"]:empty { display: none; }
+.rejoin-code {
+  text-align: center;
+  font: var(--wordmark-weight) var(--font-size-statement)/var(--line-height-statement) var(--font-wordmark);
+  letter-spacing: var(--tracking-numeric);
+  color: var(--color-accent);
+}
 .discussion-content { overflow-wrap: anywhere; }
 .discussion-content [role="status"]:empty { display: none; }
 .completed-action { flex-direction: column; gap: var(--space-1); }

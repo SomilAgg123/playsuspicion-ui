@@ -4,6 +4,7 @@ import { roles, formatRoleTask } from './roles.js';
 import { missions } from './missions.js';
 import { killPrompts, partyTasks } from './party-tasks.js';
 
+const gameName = 'Saloon';
 const discussionPages = {
   'death-report': () => "I've been killed",
   'mission-report': () => 'Complete your secret mission',
@@ -893,7 +894,7 @@ function renderScreen(app, state, dispatch) {
   shell.setAttribute('aria-label', 'Game screen');
   const header = element('header', 'game-header');
   const brand = element('h1', 'brand');
-  brand.append(element('span', 'brand-word', 'Suspicion'));
+  brand.append(element('span', 'brand-word', gameName));
   brand.tabIndex = -1;
   header.append(brand);
   const references = element('nav', 'game-references');
@@ -911,10 +912,11 @@ function renderScreen(app, state, dispatch) {
   if (state.screen === 'welcome') {
     content.classList.add('welcome-poster');
     const title = element('h1', 'poster-title');
-    title.setAttribute('aria-label', 'Welcome to Suspicion');
-    for (const word of ['Welcome', 'to', 'Suspicion']) {
-      const stamp = element('span', `poster-word poster-${word.toLowerCase()}`);
-      stamp.append(element('span', 'poster-ink', word));
+    const lines = ['Snakes', 'in the', gameName];
+    title.setAttribute('aria-label', lines.join(' '));
+    for (const line of lines) {
+      const stamp = element('span', 'poster-line');
+      stamp.append(element('span', 'poster-ink', line));
       stamp.setAttribute('aria-hidden', 'true');
       title.append(stamp);
     }
